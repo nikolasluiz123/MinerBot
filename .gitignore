@@ -1,0 +1,31 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# PyCharm / IDE
+.idea/
+.vscode/
+
+# Workspace & local artifacts
+workspace/
+*.h5
+*.pt
+*.pth
+
+# Logs / temporary
+*.log
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

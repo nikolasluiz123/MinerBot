@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "minerbot"
+version = "0.1.0"
+description = "Agente autônomo de mineração no Minecraft via Imitation Learning (Visão Computacional + CNN/GRU)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "typer>=0.12.0",
+    "rich>=13.7.0",
+    "pydantic>=2.7.0",
+    "torch>=2.2.0",
+    "torchvision>=0.17.0",
+    "timm>=0.9.16",
+    "dxcam>=0.0.5",
+    "opencv-python>=4.9.0",
+    "numpy>=1.26.0",
+    "h5py>=3.10.0",
+    "pywin32>=306; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+minerbot = "minerbot.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
