@@ -19,6 +19,7 @@ from minerbot.ml.dataset import (
     discretize_value,
     normalize_single_frame,
     split_sessions_by_name,
+    session_range,
 )
 from minerbot.ml.model import MinerNet
 from minerbot.models.domain import (
@@ -39,6 +40,9 @@ class ValidationReport:
     mouse_x_acc: float
     mouse_y_acc: float
     total_samples: int
+    session_metrics: dict[str, dict[str, float]]
+    mouse_x_mae: float
+    mouse_y_mae: float
 
 
 def load_trained_model(
@@ -80,17 +84,24 @@ def evaluate_model(
     if not sessions:
         raise RuntimeError("Nenhuma sessão gravada encontrada para validação.")
 
-    _, val_items = split_sessions_by_name(sessions, val_split=cfg.val_split, seed=cfg.seed)
+    model_state = state_store.load_model_state(model_name)
+    if model_state and model_state.validation_sessions:
+        fixed = set(model_state.validation_sessions)
+        val_items = [(label, path) for label, path in sessions if label in fixed]
+    else:
+        _, val_items = split_sessions_by_name(sessions, val_split=cfg.val_split, seed=cfg.seed)
     val_paths = [p for _, p in val_items]
     val_names = [label for label, _ in val_items]
 
-    ds = MiningSequenceDataset(val_paths, sequence_length=cfg.sequence_length, stride=cfg.sequence_length)
-    if len(ds) == 0:
-        ds = MiningSequenceDataset(val_paths, sequence_length=cfg.sequence_length, stride=1)
-    if len(ds) == 0:
+    if not val_paths:
+        raise RuntimeError("Não há sessões fixas de validação disponíveis para este modelo.")
+    has_windows = False
+    for path in val_paths:
+        check_ds = MiningSequenceDataset([path], sequence_length=cfg.sequence_length, stride=cfg.sequence_length)
+        has_windows = has_windows or len(check_ds) > 0
+        check_ds.close()
+    if not has_windows:
         raise RuntimeError("Sessões de validação insuficientes para o janelamento configurado.")
-
-    loader = DataLoader(ds, batch_size=cfg.batch_size, shuffle=False, num_workers=0)
 
     tp = np.zeros(NUM_KEYS, dtype=np.int64)
     fp = np.zeros(NUM_KEYS, dtype=np.int64)
@@ -98,29 +109,64 @@ def evaluate_model(
     mx_correct = 0
     my_correct = 0
     total = 0
+    mx_abs_error = my_abs_error = 0.0
 
-    try:
-        for frames, keys_y, mx_y, my_y in loader:
-            frames = frames.to(device)
-            lk, lmx, lmy, _ = model(frames)
+    session_metrics: dict[str, dict[str, float]] = {}
+    for label, path in val_items:
+        ds = MiningSequenceDataset([path], sequence_length=cfg.sequence_length, stride=cfg.sequence_length)
+        loader = DataLoader(ds, batch_size=cfg.batch_size, shuffle=False, num_workers=0)
+        stp = np.zeros(NUM_KEYS, dtype=np.int64)
+        sfp = np.zeros(NUM_KEYS, dtype=np.int64)
+        sfn = np.zeros(NUM_KEYS, dtype=np.int64)
+        smx_ok = smy_ok = sn = 0
+        smx_abs_error = smy_abs_error = 0.0
+        try:
+            for frames, keys_y, mx_y, my_y in loader:
+                frames = frames.to(device)
+                lk, lmx, lmy, _ = model(frames)
 
-            pred_keys = (torch.sigmoid(lk) >= key_threshold).cpu().numpy().reshape(-1, NUM_KEYS)
-            true_keys = (keys_y >= 0.5).numpy().reshape(-1, NUM_KEYS)
+                pred_keys = (torch.sigmoid(lk) >= key_threshold).cpu().numpy().reshape(-1, NUM_KEYS)
+                true_keys = (keys_y >= 0.5).numpy().reshape(-1, NUM_KEYS)
 
-            tp += np.logical_and(pred_keys == 1, true_keys == 1).sum(axis=0)
-            fp += np.logical_and(pred_keys == 1, true_keys == 0).sum(axis=0)
-            fn += np.logical_and(pred_keys == 0, true_keys == 1).sum(axis=0)
+                batch_tp = np.logical_and(pred_keys == 1, true_keys == 1).sum(axis=0)
+                batch_fp = np.logical_and(pred_keys == 1, true_keys == 0).sum(axis=0)
+                batch_fn = np.logical_and(pred_keys == 0, true_keys == 1).sum(axis=0)
+                tp += batch_tp
+                fp += batch_fp
+                fn += batch_fn
+                stp += batch_tp
+                sfp += batch_fp
+                sfn += batch_fn
 
-            pred_mx = lmx.argmax(dim=-1).cpu().numpy().reshape(-1)
-            true_mx = mx_y.numpy().reshape(-1)
-            pred_my = lmy.argmax(dim=-1).cpu().numpy().reshape(-1)
-            true_my = my_y.numpy().reshape(-1)
+                pred_mx = lmx.argmax(dim=-1).cpu().numpy().reshape(-1)
+                true_mx = mx_y.numpy().reshape(-1)
+                pred_my = lmy.argmax(dim=-1).cpu().numpy().reshape(-1)
+                true_my = my_y.numpy().reshape(-1)
 
-            mx_correct += int((pred_mx == true_mx).sum())
-            my_correct += int((pred_my == true_my).sum())
-            total += int(true_mx.shape[0])
-    finally:
-        ds.close()
+                mx_correct += int((pred_mx == true_mx).sum())
+                my_correct += int((pred_my == true_my).sum())
+                mx_delta = np.abs(np.asarray(MOUSE_X_BUCKETS)[pred_mx] - np.asarray(MOUSE_X_BUCKETS)[true_mx])
+                my_delta = np.abs(np.asarray(MOUSE_Y_BUCKETS)[pred_my] - np.asarray(MOUSE_Y_BUCKETS)[true_my])
+                mx_abs_error += float(mx_delta.sum())
+                my_abs_error += float(my_delta.sum())
+                smx_abs_error += float(mx_delta.sum())
+                smy_abs_error += float(my_delta.sum())
+                total += int(true_mx.shape[0])
+                smx_ok += int((pred_mx == true_mx).sum())
+                smy_ok += int((pred_my == true_my).sum())
+                sn += int(true_mx.shape[0])
+        finally:
+            ds.close()
+        skden = 2 * stp + sfp + sfn
+        sf1 = np.divide(2 * stp, skden, out=np.zeros_like(skden, dtype=float), where=skden > 0)
+        session_metrics[label] = {
+            "mean_key_f1": float(sf1.mean()),
+            "mouse_x_acc": smx_ok / max(1, sn),
+            "mouse_y_acc": smy_ok / max(1, sn),
+            "mouse_x_mae": smx_abs_error / max(1, sn),
+            "mouse_y_mae": smy_abs_error / max(1, sn),
+            "samples": float(sn),
+        }
 
     key_f1: dict[str, float] = {}
     for idx, name in enumerate(KEY_NAMES):
@@ -136,6 +182,9 @@ def evaluate_model(
         mouse_x_acc=float(mx_correct / max(1, total)),
         mouse_y_acc=float(my_correct / max(1, total)),
         total_samples=total,
+        session_metrics=session_metrics,
+        mouse_x_mae=mx_abs_error / max(1, total),
+        mouse_y_mae=my_abs_error / max(1, total),
     )
 
 

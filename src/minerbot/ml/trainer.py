@@ -66,6 +66,32 @@ class Trainer:
                 "Execute 'minerbot gravar' primeiro."
             )
 
+        reference_state = self.state_store.load_model_state(parent_model) if parent_model else None
+        if reference_state is None:
+            prior_models = [m for m in self.state_store.list_models() if m.validation_sessions]
+            if prior_models:
+                reference_state = max(prior_models, key=lambda model: model.created_at)
+        if reference_state and reference_state.validation_sessions:
+            validation_labels = set(reference_state.validation_sessions)
+            available = {label for label, _ in sessions}
+            missing = validation_labels - available
+            if missing:
+                raise RuntimeError("Sessões fixas de validação ausentes: " + ", ".join(sorted(missing)))
+            train_labels = {label for label, _ in sessions} - validation_labels
+            train_items = [(label, path) for label, path in sessions if label in train_labels]
+            val_items = [(label, path) for label, path in sessions if label in validation_labels]
+        else:
+            train_items, val_items = split_sessions_by_name(
+                sessions, val_split=cfg.val_split, seed=cfg.seed
+            )
+        if not val_items:
+            raise RuntimeError(
+                "Validação por sessão exige pelo menos duas sessões gravadas. "
+                "Grave outra sessão antes de treinar para evitar avaliar nos próprios dados de treino."
+            )
+        if not train_items:
+            raise RuntimeError("Nenhuma sessão de treino disponível fora do conjunto fixo de validação.")
+
         state = ModelState(
             name=model_name,
             stage=RunStage.TRAINING,
@@ -73,6 +99,8 @@ class Trainer:
             current_epoch=0,
             total_epochs=cfg.epochs,
             sessions_used=[label for label, _ in sessions],
+            training_sessions=[label for label, _ in train_items],
+            validation_sessions=[label for label, _ in val_items],
             parent_model=parent_model,
             mc_options=read_mc_options(),
         )
@@ -134,9 +162,15 @@ class Trainer:
         cfg = state.config
         set_seed(cfg.seed)
 
-        train_items, val_items = split_sessions_by_name(
-            sessions, val_split=cfg.val_split, seed=cfg.seed
-        )
+        if state.validation_sessions:
+            train_labels = set(state.training_sessions)
+            val_labels = set(state.validation_sessions)
+            train_items = [(label, path) for label, path in sessions if label in train_labels]
+            val_items = [(label, path) for label, path in sessions if label in val_labels]
+        else:
+            train_items, val_items = split_sessions_by_name(
+                sessions, val_split=cfg.val_split, seed=cfg.seed
+            )
         train_paths = [p for _, p in train_items]
         val_paths = [p for _, p in val_items]
 
@@ -147,6 +181,16 @@ class Trainer:
             state.stage = RunStage.FAILED
             state.error_message = (
                 f"Sessões curtas demais para sequence_length={cfg.sequence_length}."
+            )
+            self.state_store.save_model_state(state)
+            raise RuntimeError(state.error_message)
+        if len(val_ds) == 0:
+            train_ds.close()
+            val_ds.close()
+            state.stage = RunStage.FAILED
+            state.error_message = (
+                f"As sessões reservadas para validação precisam ter pelo menos "
+                f"{cfg.sequence_length} frames cada."
             )
             self.state_store.save_model_state(state)
             raise RuntimeError(state.error_message)

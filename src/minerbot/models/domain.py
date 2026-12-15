@@ -90,6 +90,8 @@ class ModelState(BaseModel):
     last_train_loss: Optional[float] = None
     last_val_loss: Optional[float] = None
     sessions_used: list[str] = Field(default_factory=list)
+    training_sessions: list[str] = Field(default_factory=list)
+    validation_sessions: list[str] = Field(default_factory=list)
     parent_model: Optional[str] = None
     mc_options: Optional[McOptions] = None
     created_at: datetime = Field(default_factory=utc_now)

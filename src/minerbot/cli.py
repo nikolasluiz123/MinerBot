@@ -12,6 +12,7 @@ from rich.prompt import IntPrompt, Prompt
 from rich.table import Table
 
 from minerbot.models.domain import ModelState, PipelineConfig, RunStage
+from minerbot.ml.dataset import session_range
 from minerbot.pipeline.orchestrator import Orchestrator
 
 app = typer.Typer(
@@ -233,6 +234,33 @@ def status() -> None:
 
 
 @app.command()
+def cobertura() -> None:
+    """Resume sessões, frames e duração por range inferido do sufixo do nome."""
+    orch = _get_orchestrator()
+    sessions = orch.state_store.list_sessions(include_corrections=True)
+    grouped: dict[str, dict[str, int | float]] = {}
+    for session in sessions:
+        if session.stage != RunStage.RECORDED:
+            continue
+        label = session_range(session.name)
+        row = grouped.setdefault(label, {"sessions": 0, "frames": 0, "seconds": 0.0})
+        row["sessions"] += 1
+        row["frames"] += session.frame_count
+        row["seconds"] += session.duration_seconds
+    table = Table(title="Cobertura de Dados por Range")
+    table.add_column("Range", style="cyan")
+    table.add_column("Sessões", justify="right")
+    table.add_column("Frames", justify="right")
+    table.add_column("Duração", justify="right")
+    for label, row in sorted(grouped.items()):
+        table.add_row(label, str(row["sessions"]), str(row["frames"]), f"{row['seconds'] / 60:.1f} min")
+    if not grouped:
+        console.print("[yellow]Nenhuma sessão gravada disponível.[/yellow]")
+    else:
+        console.print(table)
+
+
+@app.command()
 def validar(
     modelo: Optional[str] = typer.Option(None, "--modelo", "-m", help="Modelo a validar."),
     replay: bool = typer.Option(False, "--replay", help="Abre janela OpenCV com HUD comparativo."),
@@ -252,13 +280,50 @@ def validar(
     table.add_row("F1 Médio (Teclas)", f"{report.mean_key_f1:.3f}")
     table.add_row("Acurácia Mouse X", f"{report.mouse_x_acc:.3f}")
     table.add_row("Acurácia Mouse Y", f"{report.mouse_y_acc:.3f}")
+    table.add_row("Erro médio Mouse X (px bucket)", f"{report.mouse_x_mae:.1f}")
+    table.add_row("Erro médio Mouse Y (px bucket)", f"{report.mouse_y_mae:.1f}")
     table.add_row("Amostras Avaliadas", str(report.total_samples))
     console.print(table)
 
+    detail = Table(title="Validação por Sessão")
+    detail.add_column("Sessão", style="cyan")
+    detail.add_column("Range")
+    detail.add_column("F1 Teclas", justify="right")
+    detail.add_column("Mouse X", justify="right")
+    detail.add_column("Mouse Y", justify="right")
+    detail.add_column("Amostras", justify="right")
+    for label, metrics in report.session_metrics.items():
+        name = label.split(":", 1)[-1]
+        detail.add_row(name, session_range(name), f"{metrics['mean_key_f1']:.3f}",
+                       f"{metrics['mouse_x_acc']:.3f}", f"{metrics['mouse_y_acc']:.3f}",
+                       str(int(metrics['samples'])))
+    console.print(detail)
+
+    by_range: dict[str, list[dict[str, float]]] = {}
+    for label, metrics in report.session_metrics.items():
+        by_range.setdefault(session_range(label.split(":", 1)[-1]), []).append(metrics)
+    ranges = Table(title="Resumo por Range")
+    ranges.add_column("Range", style="cyan")
+    ranges.add_column("Sessões", justify="right")
+    ranges.add_column("F1 Teclas", justify="right")
+    ranges.add_column("Mouse X acc/MAE", justify="right")
+    ranges.add_column("Mouse Y acc/MAE", justify="right")
+    for range_name, rows in sorted(by_range.items()):
+        n = sum(row["samples"] for row in rows)
+        weighted = lambda key: sum(row[key] * row["samples"] for row in rows) / max(1, n)
+        ranges.add_row(range_name, str(len(rows)), f"{weighted('mean_key_f1'):.3f}",
+                       f"{weighted('mouse_x_acc'):.3f} / {weighted('mouse_x_mae'):.1f}",
+                       f"{weighted('mouse_y_acc'):.3f} / {weighted('mouse_y_mae'):.1f}")
+    console.print(ranges)
+
     if replay:
         sessions = orch.state_store.list_recorded_session_paths(include_corrections=True)
+        model_state = orch.state_store.load_model_state(model_name)
+        if model_state and model_state.validation_sessions:
+            val_names = set(model_state.validation_sessions)
+            sessions = [(label, path) for label, path in sessions if label in val_names]
         if not sessions:
-            console.print("[red]Nenhuma sessão disponível para replay.[/red]")
+            console.print("[red]Nenhuma sessão do conjunto de validação disponível para replay.[/red]")
             raise typer.Exit(code=1)
         _, first_h5 = sessions[-1]
         console.print(f"[cyan]Abrindo replay visual: {first_h5}[/cyan]")

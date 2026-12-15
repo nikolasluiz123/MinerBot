@@ -77,11 +77,23 @@ minerbot iniciar --sessao mina_01 --modelo v1_base --epocas 20
 
 ### 2. Treinamento do Modelo
 
-Com pelo menos uma sessão gravada com status `RECORDED`, inicie o treinamento:
+Siga esta sequência para preparar e treinar um modelo:
 
-```powershell
-minerbot treinar --nome v1_base --epocas 20 --batch-size 16
-```
+1. **Confira a cobertura dos dados por range**. O MinerBot identifica o range pelo sufixo `_inicio_fim` no nome da sessão, por exemplo `mina_ferro_0_50`:
+
+   ```powershell
+   minerbot cobertura
+   ```
+
+2. **Grave sessões para os ranges que precisam de mais dados**. Use os nomes com o sufixo do range correspondente. Não é necessário prever nem registrar separadamente cada evento aleatório da mina; grave as variações que surgirem durante as subidas. Repita a cobertura para conferir o resultado.
+
+   O treinamento exige pelo menos **duas sessões gravadas** para separar treino e validação sem usar a mesma sessão nos dois conjuntos. Confira também se a distribuição entre ranges representa o que você quer que o modelo aprenda: o comando informa a cobertura, mas não balanceia os dados automaticamente.
+
+3. **Treine o modelo** com as sessões `RECORDED` disponíveis:
+
+   ```powershell
+   minerbot treinar --nome v1_base --epocas 20 --batch-size 16
+   ```
 
 Opções disponíveis em `minerbot treinar`:
 - `--nome`, `-n`: Nome do experimento/modelo (se omitido, será perguntado interativamente).
@@ -90,7 +102,19 @@ Opções disponíveis em `minerbot treinar`:
 - `--backbone`: Arquitetura de visão `timm` (padrão: `mobilenetv3_small_100`).
 - `--lr`: Taxa de aprendizado inicial (padrão: `3e-4`).
 
-O treinamento utiliza janelas temporais de `16` frames (`0.8s`), faz o *split* treino/validação (80%/20%) por **sessões inteiras** (evitando vazamento de dados entre frames vizinhos) e salva checkpoints em `workspace/modelos/<nome>/`.
+O treinamento utiliza janelas temporais de `16` frames (`0.8s`) e separa treino e validação por **sessões inteiras** (80%/20%, com a semente configurada), evitando que frames da mesma sessão apareçam nos dois conjuntos. As sessões de validação ficam registradas no modelo, não são usadas para ajustar seus pesos e são reutilizadas por modelos treinados depois, permitindo comparações no mesmo conjunto. Os checkpoints são salvos em `workspace/modelos/<nome>/`.
+
+4. **Avalie o modelo antes de testar no jogo**:
+
+   ```powershell
+   minerbot validar --modelo v1_base
+   ```
+
+   O relatório mostra métricas gerais e por sessão/range: F1 das teclas, acurácia do mouse e erro médio aproximado do movimento. Use esses resultados para identificar ranges com desempenho fraco e decidir quais sessões gravar a seguir. Com `--replay`, você também pode inspecionar visualmente uma sessão reservada de validação:
+
+   ```powershell
+   minerbot validar --modelo v1_base --replay
+   ```
 
 #### Retomando um treino interrompido
 
@@ -123,6 +147,12 @@ Antes de colocar o bot para controlar o jogo, avalie as métricas do modelo nas 
 ```powershell
 minerbot validar --modelo v1_base
 ```
+
+A validação do modelo usa sessões inteiras reservadas no primeiro treino. Elas
+ficam registradas no estado do modelo e são reutilizadas nos retreinos, para
+comparar versões no mesmo conjunto. O relatório mostra resultados por sessão e
+range, além da acurácia e do erro médio aproximado do mouse. São necessárias ao
+menos duas sessões gravadas para separar treino e validação sem sobreposição.
 
 Para abrir uma janela OpenCV com o **replay visual** comparando as ações reais do jogador (**verde**) contra as previsões da IA (**vermelho**):
 

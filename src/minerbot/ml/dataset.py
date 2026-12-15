@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import re
 from pathlib import Path
 from typing import Sequence
 
@@ -55,8 +56,8 @@ def split_sessions_by_name(
     if not sessions:
         return [], []
     if len(sessions) == 1:
-        # Com apenas 1 sessão gravada, reutiliza para validação inicial sem quebrar o pipeline
-        return list(sessions), list(sessions)
+        # Não reutilize a mesma sessão nos dois lados: isso mascara generalização.
+        return list(sessions), []
 
     items = list(sessions)
     rng = random.Random(seed)
@@ -69,6 +70,12 @@ def split_sessions_by_name(
     val_sessions = items[:val_count]
     train_sessions = items[val_count:]
     return train_sessions, val_sessions
+
+
+def session_range(name: str) -> str:
+    """Extrai um sufixo _inicio_fim do nome; preserva 'sem range' se ausente."""
+    match = re.search(r"_(\d+)_(\d+)$", name)
+    return f"{match.group(1)}_{match.group(2)}" if match else "sem range"
 
 
 class MiningSequenceDataset(Dataset):
