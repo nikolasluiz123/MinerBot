@@ -30,10 +30,40 @@ class StateStore:
         self.workspace = workspace
 
     def save_session_state(self, state: SessionState) -> Path:
+        existing = self.load_session_state(state.name, state.kind)
+        if existing is not None and existing.stage == RunStage.LOCKED and state.stage != RunStage.LOCKED:
+            raise RuntimeError(f"Sessão '{state.name}' está LOCKED durante o treinamento.")
         state.updated_at = utc_now()
         path = self.workspace.session_state_path(state.name, state.kind)
         _atomic_write_text(path, state.model_dump_json(indent=2))
         return path
+
+    def lock_sessions(self, labels: list[str]) -> list[tuple[str, SessionState]]:
+        """Marca como LOCKED as sessões labeladas como kind:name, preservando sua etapa."""
+        locked: list[tuple[str, SessionState]] = []
+        try:
+            for label in labels:
+                kind_name, name = label.split(":", 1)
+                kind = SessionKind(kind_name)
+                state = self.load_session_state(name, kind)
+                if state is None:
+                    raise FileNotFoundError(f"Estado da sessão '{label}' não encontrado.")
+                if state.stage == RunStage.LOCKED:
+                    raise RuntimeError(f"Sessão '{label}' já está LOCKED.")
+                locked.append((label, state.model_copy(deep=True)))
+                state.stage = RunStage.LOCKED
+                self.save_session_state(state)
+        except Exception:
+            self.unlock_sessions(locked)
+            raise
+        return locked
+
+    def unlock_sessions(self, locked: list[tuple[str, SessionState]]) -> None:
+        for _, original in locked:
+            current = self.load_session_state(original.name, original.kind)
+            if current is not None and current.stage == RunStage.LOCKED:
+                original.updated_at = utc_now()
+                self.save_session_state(original)
 
     def load_session_state(
         self, name: str, kind: SessionKind = SessionKind.SESSAO

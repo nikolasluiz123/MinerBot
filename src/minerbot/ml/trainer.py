@@ -104,23 +104,27 @@ class Trainer:
             parent_model=parent_model,
             mc_options=read_mc_options(),
         )
-        self.state_store.save_model_state(state)
+        locked = self.state_store.lock_sessions([label for label, _ in sessions])
+        try:
+            self.state_store.save_model_state(state)
 
-        init_weights: Optional[dict] = None
-        if parent_model is not None:
-            best_parent = self.workspace.best_model_path(parent_model)
-            if not best_parent.exists():
-                raise FileNotFoundError(f"Modelo pai '{parent_model}' não possui best_model.pt.")
-            ckpt = _load_checkpoint_weights(best_parent, self.device)
-            init_weights = ckpt.get("model_state_dict", ckpt)
+            init_weights: Optional[dict] = None
+            if parent_model is not None:
+                best_parent = self.workspace.best_model_path(parent_model)
+                if not best_parent.exists():
+                    raise FileNotFoundError(f"Modelo pai '{parent_model}' não possui best_model.pt.")
+                ckpt = _load_checkpoint_weights(best_parent, self.device)
+                init_weights = ckpt.get("model_state_dict", ckpt)
 
-        return self._run_training_loop(
-            state=state,
-            sessions=sessions,
-            resume_ckpt=None,
-            init_weights=init_weights,
-            on_epoch_end=on_epoch_end,
-        )
+            return self._run_training_loop(
+                state=state,
+                sessions=sessions,
+                resume_ckpt=None,
+                init_weights=init_weights,
+                on_epoch_end=on_epoch_end,
+            )
+        finally:
+            self.state_store.unlock_sessions(locked)
 
     def resume(
         self,
@@ -138,18 +142,22 @@ class Trainer:
         if not sessions:
             raise RuntimeError("Nenhuma sessão gravada encontrada para retomar o treino.")
 
-        ckpt = _load_checkpoint_weights(ckpt_path, self.device)
-        state.stage = RunStage.TRAINING
-        state.error_message = None
-        self.state_store.save_model_state(state)
+        locked = self.state_store.lock_sessions([label for label, _ in sessions])
+        try:
+            ckpt = _load_checkpoint_weights(ckpt_path, self.device)
+            state.stage = RunStage.TRAINING
+            state.error_message = None
+            self.state_store.save_model_state(state)
 
-        return self._run_training_loop(
-            state=state,
-            sessions=sessions,
-            resume_ckpt=ckpt,
-            init_weights=None,
-            on_epoch_end=on_epoch_end,
-        )
+            return self._run_training_loop(
+                state=state,
+                sessions=sessions,
+                resume_ckpt=ckpt,
+                init_weights=None,
+                on_epoch_end=on_epoch_end,
+            )
+        finally:
+            self.state_store.unlock_sessions(locked)
 
     def _run_training_loop(
         self,

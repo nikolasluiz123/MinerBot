@@ -168,6 +168,9 @@ class SessionRecorder:
         start_paused: bool = False,
         on_status: Optional[StatusCallback] = None,
     ) -> SessionState:
+        existing = any(item.name == session_name for item in self.state_store.list_sessions())
+        if existing:
+            raise ValueError(f"Já existe uma sessão com o nome '{session_name}'. Escolha outro nome.")
         h5_path = self.workspace.session_h5_path(session_name, kind)
         state = SessionState(
             name=session_name,

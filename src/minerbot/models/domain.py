@@ -31,6 +31,7 @@ class RunStage(str, Enum):
     RECORDED = "RECORDED"
     TRAINING = "TRAINING"
     TRAINED = "TRAINED"
+    LOCKED = "LOCKED"
     INTERRUPTED = "INTERRUPTED"
     FAILED = "FAILED"
 
