@@ -77,6 +77,7 @@ def evaluate_model(
     workspace: WorkspaceManager,
     state_store: StateStore,
     key_threshold: float = 0.5,
+    session_names: Optional[list[str]] = None,
 ) -> ValidationReport:
     """Calcula F1-score por tecla e acurácia dos buckets de mouse nas sessões de validação."""
     model, cfg, device = load_trained_model(model_name, workspace, state_store)
@@ -84,12 +85,31 @@ def evaluate_model(
     if not sessions:
         raise RuntimeError("Nenhuma sessão gravada encontrada para validação.")
 
-    model_state = state_store.load_model_state(model_name)
-    if model_state and model_state.validation_sessions:
-        fixed = set(model_state.validation_sessions)
-        val_items = [(label, path) for label, path in sessions if label in fixed]
+    if session_names is not None:
+        available = {label: path for label, path in sessions}
+        selected: list[tuple[str, Path]] = []
+        errors: list[str] = []
+        for requested in session_names:
+            matches = [(label, path) for label, path in sessions
+                       if label == requested or label.split(":", 1)[-1] == requested]
+            if len(matches) == 1:
+                selected.append(matches[0])
+            elif not matches:
+                errors.append(f"'{requested}' não encontrada")
+            else:
+                errors.append(f"'{requested}' é ambígua; use o identificador completo: "
+                              + ", ".join(label for label, _ in matches))
+        if errors:
+            raise ValueError("Sessão(ões) inválida(s): " + "; ".join(errors)
+                             + ". Sessões disponíveis: " + ", ".join(available))
+        val_items = list(dict(selected).items())
     else:
-        _, val_items = split_sessions_by_name(sessions, val_split=cfg.val_split, seed=cfg.seed)
+        model_state = state_store.load_model_state(model_name)
+        if model_state and model_state.validation_sessions:
+            fixed = set(model_state.validation_sessions)
+            val_items = [(label, path) for label, path in sessions if label in fixed]
+        else:
+            _, val_items = split_sessions_by_name(sessions, val_split=cfg.val_split, seed=cfg.seed)
     val_paths = [p for _, p in val_items]
     val_names = [label for label, _ in val_items]
 

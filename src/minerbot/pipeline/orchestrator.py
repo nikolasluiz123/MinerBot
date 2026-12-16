@@ -78,8 +78,8 @@ class Orchestrator:
     ) -> ModelState:
         return self.trainer.resume(model_name=name, on_epoch_end=on_epoch_end)
 
-    def validate_model(self, name: str) -> ValidationReport:
-        return evaluate_model(name, self.workspace, self.state_store)
+    def validate_model(self, name: str, session_names: Optional[list[str]] = None) -> ValidationReport:
+        return evaluate_model(name, self.workspace, self.state_store, session_names=session_names)
 
     def replay_model(self, model_name: str, session_h5_path: Path) -> None:
         replay_session_with_hud(model_name, session_h5_path, self.workspace, self.state_store)

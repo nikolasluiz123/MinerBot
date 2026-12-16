@@ -119,6 +119,14 @@ O treinamento monitora a perda de validação e mantém o melhor checkpoint. Se 
    minerbot validar --modelo v1_base --replay
    ```
 
+   Para executar uma validação adicional em sessões diferentes das fixadas no modelo, passe os nomes separados por vírgula. A seleção pode incluir sessões de treino; isso serve para diagnóstico e não substitui uma avaliação independente. Use `TIPO:nome` se houver nomes repetidos entre sessões e correções:
+
+   ```powershell
+   minerbot validar --modelo v1_base --sessoes mina_nova_201_210,SESSAO:mina_ferro_0_50 --replay
+   ```
+
+   Sem `--sessoes`, a validação continua usando o conjunto fixo do modelo.
+
 #### Retomando um treino interrompido
 
 Se um treino for interrompido antes de terminar, você pode retomar exatamente da última época, otimizador, *scheduler* e *scaler* salvos:

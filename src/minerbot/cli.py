@@ -274,13 +274,23 @@ def cobertura() -> None:
 @app.command()
 def validar(
     modelo: Optional[str] = typer.Option(None, "--modelo", "-m", help="Modelo a validar."),
+    sessoes: Optional[str] = typer.Option(None, "--sessoes", help="Sessões separadas por vírgula (nome ou TIPO:nome)."),
     replay: bool = typer.Option(False, "--replay", help="Abre janela OpenCV com HUD comparativo."),
 ) -> None:
     """Avalia F1-score por tecla e acurácia do mouse; opcionalmente abre replay visual."""
     orch = _get_orchestrator()
     model_name = modelo or _choose_model_interactively(orch, only_pending=False).name
 
-    report = orch.validate_model(model_name)
+    selected_sessions = None
+    if sessoes is not None:
+        selected_sessions = [name.strip() for name in sessoes.split(",") if name.strip()]
+        if not selected_sessions:
+            raise typer.BadParameter("Informe ao menos um nome de sessão.", param_hint="--sessoes")
+    try:
+        report = orch.validate_model(model_name, session_names=selected_sessions)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
 
     table = Table(title=f"Métricas Offline - {report.model_name}")
     table.add_column("Métrica", style="cyan")
@@ -329,10 +339,8 @@ def validar(
 
     if replay:
         sessions = orch.state_store.list_recorded_session_paths(include_corrections=True)
-        model_state = orch.state_store.load_model_state(model_name)
-        if model_state and model_state.validation_sessions:
-            val_names = set(model_state.validation_sessions)
-            sessions = [(label, path) for label, path in sessions if label in val_names]
+        val_names = set(report.sessions_evaluated)
+        sessions = [(label, path) for label, path in sessions if label in val_names]
         if not sessions:
             console.print("[red]Nenhuma sessão do conjunto de validação disponível para replay.[/red]")
             raise typer.Exit(code=1)
