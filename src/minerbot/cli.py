@@ -95,6 +95,7 @@ def treinar(
     batch_size: int = typer.Option(16, "--batch-size", "-b", help="Tamanho do batch."),
     backbone: str = typer.Option("mobilenetv3_small_100", "--backbone", help="Backbone timm."),
     lr: float = typer.Option(3e-4, "--lr", help="Taxa de aprendizado inicial."),
+    paciencia: int = typer.Option(5, "--paciencia", help="Épocas sem melhora na validação antes de parar."),
 ) -> None:
     """Treina um novo modelo CNN + GRU a partir das sessões gravadas."""
     orch = _get_orchestrator()
@@ -106,12 +107,15 @@ def treinar(
         epochs=epocas,
         batch_size=batch_size,
         learning_rate=lr,
+        early_stopping_patience=paciencia,
     )
     console.print(Panel.fit(f"Iniciando treino: [bold]{model_name}[/bold]", border_style="green"))
     state = orch.train_model(name=model_name, config=cfg, on_epoch_end=_epoch_printer)
     console.print(
         f"[bold green]Treino finalizado ({state.stage.value})![/bold green] "
-        f"Melhor val_loss: {state.best_val_loss}"
+        f"Melhor val_loss: {state.best_val_loss}. "
+        f"Épocas executadas: {state.current_epoch}/{state.total_epochs}. "
+        f"{'Parada antecipada.' if state.stopped_early else ''}"
     )
 
 
@@ -120,6 +124,7 @@ def iniciar(
     sessao: Optional[str] = typer.Option(None, "--sessao", help="Nome da sessão a gravar."),
     modelo: Optional[str] = typer.Option(None, "--modelo", help="Nome do modelo a treinar."),
     epocas: int = typer.Option(20, "--epocas", "-e", help="Épocas de treino após gravação."),
+    paciencia: int = typer.Option(5, "--paciencia", help="Épocas sem melhora na validação antes de parar."),
 ) -> None:
     """Grava gameplay até Ctrl+C/F8 e emenda automaticamente o treinamento."""
     orch = _get_orchestrator()
@@ -140,7 +145,7 @@ def iniciar(
         console.print("[red]Gravação sem frames válidos. Treinamento cancelado.[/red]")
         raise typer.Exit(code=1)
 
-    cfg = PipelineConfig(epochs=epocas)
+    cfg = PipelineConfig(epochs=epocas, early_stopping_patience=paciencia)
     console.print(Panel.fit(f"Iniciando treino automático: [bold]{model_name}[/bold]", border_style="green"))
     model_state = orch.train_model(name=model_name, config=cfg, on_epoch_end=_epoch_printer)
     console.print(
@@ -154,6 +159,7 @@ def retreinar(
     novo_nome: Optional[str] = typer.Option(None, "--novo-nome", help="Nome do novo modelo gerado."),
     epocas: int = typer.Option(10, "--epocas", "-e", help="Épocas de fine-tuning."),
     lr: float = typer.Option(1e-4, "--lr", help="Learning rate reduzido para fine-tuning."),
+    paciencia: int = typer.Option(5, "--paciencia", help="Épocas sem melhora na validação antes de parar."),
 ) -> None:
     """Faz fine-tuning em um modelo existente somando novas sessões e correções (DAgger)."""
     orch = _get_orchestrator()
@@ -173,9 +179,14 @@ def retreinar(
         new_name=target_name,
         epochs=epocas,
         learning_rate=lr,
+        early_stopping_patience=paciencia,
         on_epoch_end=_epoch_printer,
     )
-    console.print(f"[bold green]Fine-tuning concluído ({state.stage.value})![/bold green]")
+    console.print(
+        f"[bold green]Fine-tuning concluído ({state.stage.value})![/bold green] "
+        f"Épocas executadas: {state.current_epoch}/{state.total_epochs}. "
+        f"{'Parada antecipada.' if state.stopped_early else ''}"
+    )
 
 
 @app.command()

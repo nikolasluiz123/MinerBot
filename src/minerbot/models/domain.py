@@ -55,6 +55,7 @@ class PipelineConfig(BaseModel):
     sequence_length: int = Field(default=SEQUENCE_LENGTH, ge=2)
     batch_size: int = Field(default=16, ge=1)
     epochs: int = Field(default=20, ge=1)
+    early_stopping_patience: int = Field(default=5, ge=1)
     learning_rate: float = Field(default=3e-4, gt=0.0)
     weight_decay: float = Field(default=1e-4, ge=0.0)
     lambda_x: float = Field(default=1.0, ge=0.0)
@@ -89,6 +90,8 @@ class ModelState(BaseModel):
     best_val_loss: Optional[float] = None
     last_train_loss: Optional[float] = None
     last_val_loss: Optional[float] = None
+    epochs_without_improvement: int = 0
+    stopped_early: bool = False
     sessions_used: list[str] = Field(default_factory=list)
     training_sessions: list[str] = Field(default_factory=list)
     validation_sessions: list[str] = Field(default_factory=list)

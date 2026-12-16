@@ -52,6 +52,7 @@ class Orchestrator:
         new_name: str,
         epochs: int = 10,
         learning_rate: float = 1e-4,
+        early_stopping_patience: int = 5,
         batch_size: Optional[int] = None,
         on_epoch_end: Optional[EpochCallback] = None,
     ) -> ModelState:
@@ -59,6 +60,7 @@ class Orchestrator:
         base_cfg = parent_state.config.model_copy() if parent_state else PipelineConfig()
         base_cfg.epochs = epochs
         base_cfg.learning_rate = learning_rate
+        base_cfg.early_stopping_patience = early_stopping_patience
         if batch_size is not None:
             base_cfg.batch_size = batch_size
 

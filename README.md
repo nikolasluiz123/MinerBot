@@ -101,8 +101,11 @@ Opções disponíveis em `minerbot treinar`:
 - `--batch-size`, `-b`: Tamanho do batch (padrão: `16`).
 - `--backbone`: Arquitetura de visão `timm` (padrão: `mobilenetv3_small_100`).
 - `--lr`: Taxa de aprendizado inicial (padrão: `3e-4`).
+- `--paciencia`: Épocas consecutivas sem melhora na perda de validação antes de encerrar (padrão: `5`).
 
 O treinamento utiliza janelas temporais de `16` frames (`0.8s`) e separa treino e validação por **sessões inteiras** (80%/20%, com a semente configurada), evitando que frames da mesma sessão apareçam nos dois conjuntos. As sessões de validação ficam registradas no modelo, não são usadas para ajustar seus pesos e são reutilizadas por modelos treinados depois, permitindo comparações no mesmo conjunto. Os checkpoints são salvos em `workspace/modelos/<nome>/`.
+
+O treinamento monitora a perda de validação e mantém o melhor checkpoint. Se ela não melhorar por `--paciencia` épocas seguidas, o treino para antes de atingir `--epocas`; o modelo salvo continua sendo o da época com melhor validação. O contador também é salvo para que `minerbot continuar` retome o critério corretamente. A mesma opção está disponível em `minerbot retreinar` e `minerbot iniciar`.
 
 4. **Avalie o modelo antes de testar no jogo**:
 

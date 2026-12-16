@@ -238,6 +238,7 @@ class Trainer:
 
         start_epoch = 0
         best_val_loss = float("inf")
+        epochs_without_improvement = 0
 
         if resume_ckpt is not None:
             model.load_state_dict(resume_ckpt["model_state_dict"])
@@ -247,6 +248,7 @@ class Trainer:
                 scaler.load_state_dict(resume_ckpt["scaler_state_dict"])
             start_epoch = int(resume_ckpt.get("epoch", 0))
             best_val_loss = float(resume_ckpt.get("best_val_loss", float("inf")))
+            epochs_without_improvement = int(resume_ckpt.get("epochs_without_improvement", 0))
 
         best_path = self.workspace.best_model_path(state.name)
         last_path = self.workspace.last_checkpoint_path(state.name)
@@ -264,6 +266,7 @@ class Trainer:
                 improved = val_loss < best_val_loss
                 if improved:
                     best_val_loss = val_loss
+                    epochs_without_improvement = 0
                     torch.save(
                         {
                             "model_state_dict": model.state_dict(),
@@ -273,6 +276,8 @@ class Trainer:
                         },
                         best_path,
                     )
+                else:
+                    epochs_without_improvement += 1
 
                 torch.save(
                     {
@@ -282,6 +287,7 @@ class Trainer:
                         "scaler_state_dict": scaler.state_dict(),
                         "epoch": epoch + 1,
                         "best_val_loss": best_val_loss,
+                        "epochs_without_improvement": epochs_without_improvement,
                         "config": cfg.model_dump(),
                     },
                     last_path,
@@ -291,10 +297,15 @@ class Trainer:
                 state.last_train_loss = float(train_loss)
                 state.last_val_loss = float(val_loss)
                 state.best_val_loss = float(best_val_loss)
+                state.epochs_without_improvement = epochs_without_improvement
                 self.state_store.save_model_state(state)
 
                 if on_epoch_end is not None:
                     on_epoch_end(epoch + 1, cfg.epochs, train_loss, val_loss, best_val_loss)
+
+                if epochs_without_improvement >= cfg.early_stopping_patience:
+                    state.stopped_early = True
+                    break
 
             state.stage = RunStage.TRAINED
             self.state_store.save_model_state(state)
