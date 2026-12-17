@@ -67,6 +67,22 @@ def _epoch_printer(epoch: int, total: int, train_loss: float, val_loss: float, b
 
 
 @app.command()
+def unlock(nome: str = typer.Argument(..., help="'all', nome ou identificador tipo:nome da sessão.")) -> None:
+    """Desbloqueia todas as sessões ou uma sessão específica."""
+    try:
+        unlocked = _get_orchestrator().state_store.unlock_named_sessions(
+            None if nome.casefold() == "all" else [nome]
+        )
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    if not unlocked:
+        console.print("[yellow]Nenhuma sessão bloqueada encontrada.[/yellow]")
+        return
+    console.print(f"[green]{len(unlocked)} sessão(ões) desbloqueada(s):[/green] " + ", ".join(unlocked))
+
+
+@app.command()
 def gravar(
     nome: Optional[str] = typer.Option(None, "--nome", "-n", help="Nome da sessão de gravação."),
     pausado: bool = typer.Option(False, "--pausado", help="Inicia a gravação pausada (F6 para iniciar)."),

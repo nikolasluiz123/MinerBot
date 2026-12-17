@@ -29,9 +29,10 @@ class StateStore:
     def __init__(self, workspace: WorkspaceManager) -> None:
         self.workspace = workspace
 
-    def save_session_state(self, state: SessionState) -> Path:
+    def save_session_state(self, state: SessionState, *, unlock: bool = False) -> Path:
         existing = self.load_session_state(state.name, state.kind)
-        if existing is not None and existing.stage == RunStage.LOCKED and state.stage != RunStage.LOCKED:
+        if (not unlock and existing is not None and existing.stage == RunStage.LOCKED
+                and state.stage != RunStage.LOCKED):
             raise RuntimeError(f"Sessão '{state.name}' está LOCKED durante o treinamento.")
         state.updated_at = utc_now()
         path = self.workspace.session_state_path(state.name, state.kind)
@@ -63,7 +64,30 @@ class StateStore:
             current = self.load_session_state(original.name, original.kind)
             if current is not None and current.stage == RunStage.LOCKED:
                 original.updated_at = utc_now()
-                self.save_session_state(original)
+                self.save_session_state(original, unlock=True)
+
+    def unlock_named_sessions(self, names: Optional[list[str]] = None) -> list[str]:
+        """Unlock all locked sessions, or sessions matching name/kind:name."""
+        candidates: list[tuple[str, SessionState]] = []
+        for state in self.list_sessions(include_corrections=True):
+            if state.stage != RunStage.LOCKED:
+                continue
+            label = f"{state.kind.value}:{state.name}"
+            if names is None or state.name in names or label in names:
+                candidates.append((label, state))
+
+        if names is not None:
+            found = {state.name for _, state in candidates} | {label for label, _ in candidates}
+            missing = [name for name in names if name not in found]
+            if missing:
+                raise ValueError("Sessão(ões) bloqueada(s) não encontrada(s): " + ", ".join(missing))
+
+        unlocked: list[str] = []
+        for label, state in candidates:
+            state.stage = RunStage.RECORDED if state.frame_count > 0 else RunStage.RECORDING
+            self.save_session_state(state, unlock=True)
+            unlocked.append(label)
+        return unlocked
 
     def load_session_state(
         self, name: str, kind: SessionKind = SessionKind.SESSAO
