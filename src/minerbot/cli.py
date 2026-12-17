@@ -369,7 +369,7 @@ def validar(
 def jogar(
     modelo: Optional[str] = typer.Option(None, "--modelo", "-m", help="Modelo treinado a executar."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Shadow Mode: roda inferência sem enviar inputs."),
-    corrigir: bool = typer.Option(False, "--corrigir", help="Segurar F9 pausa o bot e grava correção DAgger."),
+    corrigir: bool = typer.Option(False, "--corrigir", help="F9 alterna entre o bot e a gravação de correção DAgger."),
     sem_foco: bool = typer.Option(False, "--sem-foco", help="Não exige foco na janela do Minecraft (útil em testes)."),
 ) -> None:
     """Executa o agente treinado no Minecraft em tempo real."""

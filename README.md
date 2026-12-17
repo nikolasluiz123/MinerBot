@@ -203,8 +203,8 @@ Se o bot cometer erros em situações específicas (ficar preso em um bloco, err
 minerbot jogar --modelo v1_base --corrigir
 ```
 
-- Enquanto o bot estiver rodando, **segure `F9`** sempre que quiser assumir o controle manual: o bot pausa, solta as teclas e grava apenas a sua correção em `workspace/correcoes/`.
-- Ao soltar **`F9`**, o controle retorna automaticamente para o bot.
+- Enquanto o bot estiver rodando, **pressione `F9`** para assumir o controle manual: o bot pausa, solta as teclas e grava apenas a sua correção em `workspace/correcoes/`.
+- Pressione **`F9`** novamente para finalizar a correção e devolver o controle ao bot.
 
 Depois de coletar correções (ou novas sessões de gravação), faça *fine-tuning* do modelo somando os novos dados:
 

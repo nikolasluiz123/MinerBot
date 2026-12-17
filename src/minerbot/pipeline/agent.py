@@ -93,12 +93,13 @@ class MiningAgent:
         interval = 1.0 / max(1, cfg.fps)
         was_focused = True
         was_correcting = False
+        f9_was_pressed = False
 
         mode_label = "SHADOW MODE (--dry-run)" if dry_run else "ATIVO"
         notify(
             f"Agente '{model_name}' iniciado em {mode_label}. "
             "[F8] Kill Switch | "
-            + ("[Segurar F9] Corrigir e gravar (DAgger)" if collect_corrections else "")
+            + ("[F9] Iniciar/parar correção DAgger" if collect_corrections else "")
         )
 
         try:
@@ -108,6 +109,20 @@ class MiningAgent:
                 if is_vk_pressed(VK_F8):
                     notify("Kill Switch (F8) acionado! Soltando teclas e encerrando...")
                     break
+
+                f9_pressed = is_vk_pressed(VK_F9)
+                f9_just_pressed = f9_pressed and not f9_was_pressed
+                f9_was_pressed = f9_pressed
+                if collect_corrections and f9_just_pressed:
+                    was_correcting = not was_correcting
+                    if was_correcting:
+                        sender.release_all()
+                        hidden = None
+                        if corr_tracker is not None:
+                            corr_tracker.consume_delta()
+                        notify("Intervenção manual (F9): gravando correção...")
+                    else:
+                        notify("F9 pressionado: devolvendo controle ao agente.")
 
                 focused = True if not require_focus else is_minecraft_focused()
                 if not focused:
@@ -130,24 +145,13 @@ class MiningAgent:
                     time.sleep(0.01)
                     continue
 
-                # Modo intervenção DAgger (segurar F9)
-                if collect_corrections and is_vk_pressed(VK_F9):
-                    if not was_correcting:
-                        sender.release_all()
-                        hidden = None
-                        if corr_tracker is not None:
-                            corr_tracker.consume_delta()
-                        notify("Intervenção manual (F9): gravando correção...")
-                    was_correcting = True
-
+                # Modo intervenção DAgger alternado por toque em F9.
+                if collect_corrections and was_correcting:
                     human_keys = read_keys_state()
                     dx, dy = corr_tracker.consume_delta() if corr_tracker else (0, 0)
                     if corr_writer is not None:
                         corr_writer.enqueue(frame, human_keys, dx, dy)
                 else:
-                    if was_correcting:
-                        notify("F9 solto: devolvendo controle ao agente.")
-                    was_correcting = False
                     if corr_tracker is not None:
                         corr_tracker.consume_delta()
 
