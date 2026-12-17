@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import random
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
+import h5py
 import numpy as np
 import torch
 import torch.nn as nn
@@ -66,23 +69,25 @@ class Trainer:
                 "Execute 'minerbot gravar' primeiro."
             )
 
-        reference_state = self.state_store.load_model_state(parent_model) if parent_model else None
-        if reference_state is None:
-            prior_models = [m for m in self.state_store.list_models() if m.validation_sessions]
-            if prior_models:
-                reference_state = max(prior_models, key=lambda model: model.created_at)
-        if reference_state and reference_state.validation_sessions:
-            validation_labels = set(reference_state.validation_sessions)
-            available = {label for label, _ in sessions}
-            missing = validation_labels - available
-            if missing:
-                raise RuntimeError("Sessões fixas de validação ausentes: " + ", ".join(sorted(missing)))
-            train_labels = {label for label, _ in sessions} - validation_labels
-            train_items = [(label, path) for label, path in sessions if label in train_labels]
-            val_items = [(label, path) for label, path in sessions if label in validation_labels]
-        else:
+        # Split reproduzível e próprio deste modelo; evita repetir um conjunto anterior.
+        name_salt = int.from_bytes(hashlib.sha256(model_name.encode("utf-8")).digest()[:4], "big")
+        split_seed = (cfg.seed + name_salt) % (2**32)
+        prior_validation_sets = {
+            frozenset(model.validation_sessions)
+            for model in self.state_store.list_models()
+            if model.validation_sessions
+        }
+        for _ in range(10_000):
             train_items, val_items = split_sessions_by_name(
-                sessions, val_split=cfg.val_split, seed=cfg.seed
+                sessions, val_split=cfg.val_split, seed=split_seed
+            )
+            if frozenset(label for label, _ in val_items) not in prior_validation_sets:
+                break
+            split_seed = (split_seed + 1) % (2**32)
+        else:
+            raise RuntimeError(
+                "Não foi possível formar um conjunto de validação diferente dos modelos anteriores. "
+                "Grave mais sessões ou ajuste --val-split."
             )
         if not val_items:
             raise RuntimeError(
@@ -101,6 +106,7 @@ class Trainer:
             sessions_used=[label for label, _ in sessions],
             training_sessions=[label for label, _ in train_items],
             validation_sessions=[label for label, _ in val_items],
+            split_seed=split_seed,
             parent_model=parent_model,
             mc_options=read_mc_options(),
         )
@@ -176,8 +182,9 @@ class Trainer:
             train_items = [(label, path) for label, path in sessions if label in train_labels]
             val_items = [(label, path) for label, path in sessions if label in val_labels]
         else:
+            split_seed = cfg.seed if state.split_seed is None else state.split_seed
             train_items, val_items = split_sessions_by_name(
-                sessions, val_split=cfg.val_split, seed=cfg.seed
+                sessions, val_split=cfg.val_split, seed=split_seed
             )
         train_paths = [p for _, p in train_items]
         val_paths = [p for _, p in val_items]
@@ -202,6 +209,28 @@ class Trainer:
             )
             self.state_store.save_model_state(state)
             raise RuntimeError(state.error_message)
+
+        def frame_count(path: Path) -> int:
+            with h5py.File(path, "r") as f:
+                return int(f["frames"].shape[0])
+
+        train_frame_counts = {label: frame_count(path) for label, path in train_items}
+        val_frame_counts = {label: frame_count(path) for label, path in val_items}
+        state.dataset_summary = {
+            "total_sessions": len(train_items) + len(val_items),
+            "training_session_count": len(train_items),
+            "validation_session_count": len(val_items),
+            "training_frame_count": sum(train_frame_counts.values()),
+            "validation_frame_count": sum(val_frame_counts.values()),
+            "training_window_count": len(train_ds),
+            "validation_window_count": len(val_ds),
+            "sequence_length": cfg.sequence_length,
+            "training_stride": train_ds.stride,
+            "validation_stride": val_ds.stride,
+            "training_frames_by_session": train_frame_counts,
+            "validation_frames_by_session": val_frame_counts,
+        }
+        self.state_store.save_model_state(state)
 
         pin_mem = self.device.type == "cuda"
         train_loader = DataLoader(
@@ -257,12 +286,16 @@ class Trainer:
             start_epoch = int(resume_ckpt.get("epoch", 0))
             best_val_loss = float(resume_ckpt.get("best_val_loss", float("inf")))
             epochs_without_improvement = int(resume_ckpt.get("epochs_without_improvement", 0))
+            saved_best_epoch = resume_ckpt.get("best_epoch")
+            if saved_best_epoch is not None:
+                state.best_epoch = int(saved_best_epoch)
 
         best_path = self.workspace.best_model_path(state.name)
         last_path = self.workspace.last_checkpoint_path(state.name)
 
         try:
             for epoch in range(start_epoch, cfg.epochs):
+                epoch_started = time.perf_counter()
                 train_loss = self._train_one_epoch(
                     model, train_loader, optimizer, scaler, crit_keys, crit_mx, crit_my, cfg, amp_enabled
                 )
@@ -274,6 +307,7 @@ class Trainer:
                 improved = val_loss < best_val_loss
                 if improved:
                     best_val_loss = val_loss
+                    state.best_epoch = epoch + 1
                     epochs_without_improvement = 0
                     torch.save(
                         {
@@ -281,6 +315,7 @@ class Trainer:
                             "config": cfg.model_dump(),
                             "epoch": epoch + 1,
                             "best_val_loss": best_val_loss,
+                            "best_epoch": epoch + 1,
                         },
                         best_path,
                     )
@@ -295,6 +330,7 @@ class Trainer:
                         "scaler_state_dict": scaler.state_dict(),
                         "epoch": epoch + 1,
                         "best_val_loss": best_val_loss,
+                        "best_epoch": state.best_epoch or (epoch + 1),
                         "epochs_without_improvement": epochs_without_improvement,
                         "config": cfg.model_dump(),
                     },
@@ -306,6 +342,16 @@ class Trainer:
                 state.last_val_loss = float(val_loss)
                 state.best_val_loss = float(best_val_loss)
                 state.epochs_without_improvement = epochs_without_improvement
+                epoch_seconds = time.perf_counter() - epoch_started
+                state.training_duration_seconds += epoch_seconds
+                state.epoch_history.append({
+                    "epoch": epoch + 1,
+                    "train_loss": float(train_loss),
+                    "validation_loss": float(val_loss),
+                    "best_validation_loss": float(best_val_loss),
+                    "learning_rate": float(optimizer.param_groups[0]["lr"]),
+                    "duration_seconds": float(epoch_seconds),
+                })
                 self.state_store.save_model_state(state)
 
                 if on_epoch_end is not None:

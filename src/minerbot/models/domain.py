@@ -96,6 +96,11 @@ class ModelState(BaseModel):
     sessions_used: list[str] = Field(default_factory=list)
     training_sessions: list[str] = Field(default_factory=list)
     validation_sessions: list[str] = Field(default_factory=list)
+    split_seed: Optional[int] = None
+    dataset_summary: dict[str, object] = Field(default_factory=dict)
+    epoch_history: list[dict[str, float | int]] = Field(default_factory=list)
+    best_epoch: Optional[int] = None
+    training_duration_seconds: float = 0.0
     parent_model: Optional[str] = None
     mc_options: Optional[McOptions] = None
     created_at: datetime = Field(default_factory=utc_now)
