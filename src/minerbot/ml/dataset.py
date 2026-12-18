@@ -73,8 +73,8 @@ def split_sessions_by_name(
 
 
 def session_range(name: str) -> str:
-    """Extrai um sufixo _inicio_fim do nome; preserva 'sem range' se ausente."""
-    match = re.search(r"_(\d+)_(\d+)$", name)
+    """Extrai o range antes do sufixo numérico opcional de repetição."""
+    match = re.search(r"_(\d+)_(\d+)(?:_\d+)?$", name)
     return f"{match.group(1)}_{match.group(2)}" if match else "sem range"
 
 
