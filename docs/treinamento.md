@@ -18,6 +18,14 @@ Este guia cobre a preparação dos dados, o treino de um modelo novo e a retomad
    minerbot treinar --nome v1_base --epocas 20 --batch-size 16
    ```
 
+Para desligar o computador automaticamente quando o treinamento terminar com sucesso, passe `--shutdown true`:
+
+```powershell
+minerbot treinar --nome v1_base --epocas 20 --shutdown true
+```
+
+Essa opção também está disponível em `iniciar`, `retreinar` e `continuar`. Por padrão, o desligamento fica desativado. No Windows, o desligamento é iniciado imediatamente após a conclusão; salve qualquer outro trabalho antes de ativar a opção.
+
 4. **Siga o guia de [validação e correções](validacao.md)** para avaliar o modelo offline, testar no Minecraft e coletar correções, se necessário.
 
 ## Opções de treino
