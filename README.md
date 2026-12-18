@@ -33,7 +33,7 @@ Por padrão, gravações, correções e modelos ficam em `./workspace/` (ignorad
 
 ## Configuração do Minecraft
 
-O `dxcam` captura a tela e reduz a imagem para `160x90` (16:9). Mantenha o FOV e a sensibilidade do mouse (`mouseSensitivity`) consistentes entre a gravação e a execução, pois o modelo prevê deslocamentos relativos do mouse. MinerBot lê `options.txt` e avisa se `fov`, `mouseSensitivity` ou `rawMouseInput` divergirem durante `minerbot jogar`.
+O `dxcam` captura a tela e reduz a imagem para `256x144` (16:9). Mantenha o FOV e a sensibilidade do mouse (`mouseSensitivity`) consistentes entre a gravação e a execução, pois o modelo prevê deslocamentos relativos do mouse. MinerBot lê `options.txt` e avisa se `fov`, `mouseSensitivity` ou `rawMouseInput` divergirem durante `minerbot jogar`.
 
 ## Gravação de dados
 

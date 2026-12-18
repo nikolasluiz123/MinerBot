@@ -84,6 +84,7 @@ class AsyncH5Writer:
                     maxshape=(None, self.height, self.width, 3),
                     dtype="uint8",
                     chunks=(32, self.height, self.width, 3),
+                    compression="lzf",
                 )
                 ds_keys = f.create_dataset(
                     "keys",

@@ -119,7 +119,8 @@ def treinar(
     nome: Optional[str] = typer.Option(None, "--nome", "-n", help="Nome do experimento/modelo."),
     epocas: int = typer.Option(20, "--epocas", "-e", help="Número de épocas de treinamento."),
     batch_size: int = typer.Option(16, "--batch-size", "-b", help="Tamanho do batch."),
-    backbone: str = typer.Option("mobilenetv3_small_100", "--backbone", help="Backbone timm."),
+    backbone: str = typer.Option("resnet18", "--backbone", help="Backbone timm."),
+    peso_correcao: float = typer.Option(4.0, "--peso-correcao", min=1.0, help="Peso das janelas de correção DAgger."),
     lr: float = typer.Option(3e-4, "--lr", help="Taxa de aprendizado inicial."),
     paciencia: int = typer.Option(5, "--paciencia", help="Épocas sem melhora na validação antes de parar."),
     shutdown: bool = typer.Option(False, "--shutdown", is_flag=False, help="Desliga a máquina após o treino concluído (padrão: false)."),
@@ -135,6 +136,7 @@ def treinar(
         batch_size=batch_size,
         learning_rate=lr,
         early_stopping_patience=paciencia,
+        correction_weight=peso_correcao,
     )
     console.print(Panel.fit(f"Iniciando treino: [bold]{model_name}[/bold]", border_style="green"))
     state = orch.train_model(name=model_name, config=cfg, on_epoch_end=_epoch_printer)
@@ -211,6 +213,7 @@ def retreinar(
         epochs=epocas,
         learning_rate=lr,
         early_stopping_patience=paciencia,
+        correction_weight=peso_correcao,
         on_epoch_end=_epoch_printer,
     )
     console.print(

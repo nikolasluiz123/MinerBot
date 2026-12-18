@@ -12,13 +12,14 @@ import h5py
 import numpy as np
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from minerbot.infrastructure.mc_options import read_mc_options
 from minerbot.infrastructure.state_store import StateStore
 from minerbot.infrastructure.workspace import WorkspaceManager
 from minerbot.ml.dataset import (
     MiningSequenceDataset,
+    compute_key_pos_weights,
     compute_mouse_class_weights,
     split_sessions_by_name,
 )
@@ -77,10 +78,13 @@ class Trainer:
             for model in self.state_store.list_models()
             if model.validation_sessions
         }
+        corrections = [(label, path) for label, path in sessions if label.startswith("correcao:")]
+        gameplay = [(label, path) for label, path in sessions if not label.startswith("correcao:")]
         for _ in range(10_000):
             train_items, val_items = split_sessions_by_name(
-                sessions, val_split=cfg.val_split, seed=split_seed
+                gameplay, val_split=cfg.val_split, seed=split_seed
             )
+            train_items.extend(corrections)
             if frozenset(label for label, _ in val_items) not in prior_validation_sets:
                 break
             split_seed = (split_seed + 1) % (2**32)
@@ -189,8 +193,13 @@ class Trainer:
         train_paths = [p for _, p in train_items]
         val_paths = [p for _, p in val_items]
 
-        train_ds = MiningSequenceDataset(train_paths, sequence_length=cfg.sequence_length, stride=1)
-        val_ds = MiningSequenceDataset(val_paths, sequence_length=cfg.sequence_length, stride=2)
+        train_ds = MiningSequenceDataset(
+            train_paths, sequence_length=cfg.sequence_length, stride=1,
+            session_is_correction=[label.startswith("correcao:") for label, _ in train_items],
+            correction_weight=cfg.correction_weight, augment=True,
+            horizontal_flip_prob=cfg.horizontal_flip_prob,
+        )
+        val_ds = MiningSequenceDataset(val_paths, sequence_length=cfg.sequence_length, stride=2, drop_idle_windows=False)
 
         if len(train_ds) == 0:
             state.stage = RunStage.FAILED
@@ -233,12 +242,14 @@ class Trainer:
         self.state_store.save_model_state(state)
 
         pin_mem = self.device.type == "cuda"
+        sampler = WeightedRandomSampler(train_ds.sample_weights, num_samples=len(train_ds), replacement=True)
         train_loader = DataLoader(
             train_ds,
             batch_size=cfg.batch_size,
-            shuffle=True,
-            num_workers=0,
+            sampler=sampler,
+            num_workers=4,
             pin_memory=pin_mem,
+            persistent_workers=True,
         )
         val_loader = DataLoader(
             val_ds,
@@ -249,13 +260,15 @@ class Trainer:
         )
 
         weights_x, weights_y = compute_mouse_class_weights(train_paths)
-        crit_keys = nn.BCEWithLogitsLoss()
-        crit_mx = nn.CrossEntropyLoss(weight=weights_x.to(self.device))
-        crit_my = nn.CrossEntropyLoss(weight=weights_y.to(self.device))
+        key_pos_weights = compute_key_pos_weights(train_paths)
+        crit_keys = nn.BCEWithLogitsLoss(pos_weight=key_pos_weights.to(self.device))
+        crit_mx = nn.CrossEntropyLoss(weight=weights_x.to(self.device), label_smoothing=0.05)
+        crit_my = nn.CrossEntropyLoss(weight=weights_y.to(self.device), label_smoothing=0.05)
 
         model = MinerNet(
             backbone=cfg.backbone,
             pretrained=cfg.pretrained if (resume_ckpt is None and init_weights is None) else False,
+            frame_width=cfg.frame_width, frame_height=cfg.frame_height,
         ).to(self.device)
 
         if init_weights is not None:
@@ -271,7 +284,7 @@ class Trainer:
             T_max=max(1, cfg.epochs),
         )
         amp_enabled = cfg.use_amp and self.device.type == "cuda"
-        scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
+        scaler = torch.amp.GradScaler("cuda", enabled=False)
 
         start_epoch = 0
         best_val_loss = float("inf")
@@ -417,13 +430,14 @@ class Trainer:
             my_y = my_y.to(self.device, non_blocking=True)
 
             optimizer.zero_grad(set_to_none=True)
-            with torch.amp.autocast("cuda", enabled=amp_enabled, dtype=torch.float16):
+            with torch.amp.autocast("cuda", enabled=amp_enabled, dtype=torch.bfloat16):
                 lk, lmx, lmy, _ = model(frames)
                 loss = self._compute_loss(
                     lk, lmx, lmy, keys_y, mx_y, my_y, crit_keys, crit_mx, crit_my, cfg
                 )
 
             scaler.scale(loss).backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             scaler.step(optimizer)
             scaler.update()
 
@@ -453,7 +467,7 @@ class Trainer:
             mx_y = mx_y.to(self.device, non_blocking=True)
             my_y = my_y.to(self.device, non_blocking=True)
 
-            with torch.amp.autocast("cuda", enabled=amp_enabled, dtype=torch.float16):
+            with torch.amp.autocast("cuda", enabled=amp_enabled, dtype=torch.bfloat16):
                 lk, lmx, lmy, _ = model(frames)
                 loss = self._compute_loss(
                     lk, lmx, lmy, keys_y, mx_y, my_y, crit_keys, crit_mx, crit_my, cfg

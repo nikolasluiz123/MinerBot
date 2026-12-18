@@ -86,19 +86,36 @@ class MiningSequenceDataset(Dataset):
         session_paths: Sequence[Path],
         sequence_length: int = SEQUENCE_LENGTH,
         stride: int = 1,
+        session_is_correction: Sequence[bool] | None = None,
+        correction_weight: float = 4.0,
+        augment: bool = False,
+        horizontal_flip_prob: float = 0.5,
+        drop_idle_windows: bool = True,
     ) -> None:
         self.session_paths = [Path(p) for p in session_paths]
         self.sequence_length = sequence_length
         self.stride = max(1, stride)
+        self.augment = augment
+        self.horizontal_flip_prob = horizontal_flip_prob
         self._index: list[tuple[int, int]] = []
+        self.sample_weights: list[float] = []
         self._handles: dict[int, h5py.File] = {}
 
         for sess_idx, h5_path in enumerate(self.session_paths):
             with h5py.File(h5_path, "r") as f:
                 n_frames = int(f["frames"].shape[0])
+                keys = f["keys"][:]
+                dx = f["mouse_dx"][:]
+                dy = f["mouse_dy"][:]
+            is_correction = bool(session_is_correction and session_is_correction[sess_idx])
             if n_frames >= self.sequence_length:
                 for start in range(0, n_frames - self.sequence_length + 1, self.stride):
+                    end = start + self.sequence_length
+                    idle = not keys[start:end].any() and np.all(np.abs(dx[start:end]) + np.abs(dy[start:end]) < 2)
+                    if drop_idle_windows and idle:
+                        continue
                     self._index.append((sess_idx, start))
+                    self.sample_weights.append(correction_weight if is_correction else 1.0)
 
     def __len__(self) -> int:
         return len(self._index)
@@ -119,6 +136,11 @@ class MiningSequenceDataset(Dataset):
         keys_np = f["keys"][start:end]
         dx_np = f["mouse_dx"][start:end]
         dy_np = f["mouse_dy"][start:end]
+
+        if self.augment and random.random() < self.horizontal_flip_prob:
+            frames_np = frames_np[:, :, ::-1, :].copy()
+            keys_np[:, [1, 3]] = keys_np[:, [3, 1]]
+            dx_np = -dx_np
 
         frames_t = normalize_frames_batch(frames_np)
         keys_t = torch.from_numpy(keys_np.astype(np.float32))
@@ -169,3 +191,19 @@ def compute_mouse_class_weights(
         torch.tensor(weights_x, dtype=torch.float32),
         torch.tensor(weights_y, dtype=torch.float32),
     )
+
+
+def compute_key_pos_weights(session_paths: Sequence[Path]) -> torch.Tensor:
+    """Calcula pesos positivos por tecla para compensar ações raras."""
+    from minerbot.models.domain import KEY_NAMES, NUM_KEYS
+
+    positives = np.zeros(NUM_KEYS, dtype=np.float64)
+    total = 0
+    for path in session_paths:
+        with h5py.File(path, "r") as f:
+            keys = f["keys"][:]
+        positives += (keys > 0).sum(axis=0)
+        total += len(keys)
+    negatives = total - positives
+    weights = np.divide(negatives, positives, out=np.full_like(positives, 5.0), where=positives > 0)
+    return torch.tensor(np.clip(weights, 0.5, 5.0), dtype=torch.float32)

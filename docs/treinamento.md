@@ -33,7 +33,8 @@ Essa opção também está disponível em `iniciar`, `retreinar` e `continuar`. 
 - `--nome`, `-n`: nome do experimento (se omitido, solicitado interativamente).
 - `--epocas`, `-e`: épocas máximas (padrão `20`).
 - `--batch-size`, `-b`: tamanho do batch (padrão `16`).
-- `--backbone`: arquitetura visual `timm` (padrão `mobilenetv3_small_100`).
+- `--backbone`: arquitetura visual `timm` (padrão `resnet18`).
+- `--peso-correcao`: peso de amostragem das janelas de correção DAgger (padrão `4.0`), disponível em `treinar` e `retreinar`.
 - `--lr`: taxa de aprendizado inicial (padrão `3e-4`).
 - `--paciencia`: épocas sem melhora da perda de validação antes de parar (padrão `5`).
 

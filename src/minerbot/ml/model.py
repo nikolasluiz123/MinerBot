@@ -8,7 +8,7 @@ import timm
 import torch
 import torch.nn as nn
 
-from minerbot.models.domain import NUM_KEYS, NUM_MOUSE_X, NUM_MOUSE_Y
+from minerbot.models.domain import FRAME_HEIGHT, FRAME_WIDTH, NUM_KEYS, NUM_MOUSE_X, NUM_MOUSE_Y
 
 
 class MinerNet(nn.Module):
@@ -16,10 +16,12 @@ class MinerNet(nn.Module):
 
     def __init__(
         self,
-        backbone: str = "mobilenetv3_small_100",
+        backbone: str = "resnet18",
         pretrained: bool = True,
         hidden_size: int = 256,
         dropout: float = 0.2,
+        frame_width: int = FRAME_WIDTH,
+        frame_height: int = FRAME_HEIGHT,
     ) -> None:
         super().__init__()
         self.backbone_name = backbone
@@ -29,13 +31,24 @@ class MinerNet(nn.Module):
             backbone,
             pretrained=pretrained,
             num_classes=0,
+            global_pool="",
         )
         with torch.no_grad():
-            dummy = torch.zeros(1, 3, 90, 160)
-            feature_dim = int(self.encoder(dummy).shape[-1])
+            dummy = torch.zeros(1, 3, frame_height, frame_width)
+            out = self.encoder(dummy)
+            c_out, h_out, w_out = out.shape[1:]
+
+        self.spatial_proj = nn.Sequential(
+            nn.Conv2d(c_out, 64, kernel_size=1),
+            nn.ReLU(inplace=True),
+            nn.Flatten(start_dim=1),
+            nn.Linear(64 * h_out * w_out, 512),
+            nn.LayerNorm(512),
+            nn.ReLU(inplace=True),
+        )
 
         self.gru = nn.GRU(
-            input_size=feature_dim,
+            input_size=512,
             hidden_size=hidden_size,
             num_layers=1,
             batch_first=True,
@@ -72,7 +85,7 @@ class MinerNet(nn.Module):
 
         batch_size, seq_len, c, h, w = x.shape
         flat = x.reshape(batch_size * seq_len, c, h, w)
-        feats = self.encoder(flat)
+        feats = self.spatial_proj(self.encoder(flat))
         feats = feats.reshape(batch_size, seq_len, -1)
 
         gru_out, next_hidden = self.gru(feats, hidden)

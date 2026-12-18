@@ -65,7 +65,8 @@ def load_trained_model(
     else:
         cfg = PipelineConfig()
 
-    model = MinerNet(backbone=cfg.backbone, pretrained=False).to(dev)
+    model = MinerNet(backbone=cfg.backbone, pretrained=False,
+                     frame_width=cfg.frame_width, frame_height=cfg.frame_height).to(dev)
     model.load_state_dict(ckpt.get("model_state_dict", ckpt))
     model.eval()
     return model, cfg, dev

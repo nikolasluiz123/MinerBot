@@ -37,6 +37,14 @@ from minerbot.pipeline.recorder import AsyncH5Writer
 AgentCallback = Callable[[str], None]
 
 
+def _sample_mouse_bucket(logits: torch.Tensor, buckets: tuple[int, ...], temperature: float, top_k: int) -> int:
+    k = min(top_k, logits.numel())
+    top_vals, top_idx = torch.topk(logits, k=k)
+    probs = torch.softmax(top_vals / temperature, dim=-1)
+    choice = torch.multinomial(probs, num_samples=1)
+    return buckets[int(top_idx[choice].item())]
+
+
 class MiningAgent:
     """Executa o modelo treinado no Minecraft com travas de segurança e modo DAgger."""
 
@@ -159,8 +167,8 @@ class MiningAgent:
                         inp = normalize_single_frame(frame).to(device)
                         lk, lmx, lmy, hidden = model.step(inp, hidden=hidden)
                         pred_keys = (torch.sigmoid(lk[0]) >= key_threshold).cpu().numpy()
-                        pred_dx = MOUSE_X_BUCKETS[int(lmx[0].argmax().item())]
-                        pred_dy = MOUSE_Y_BUCKETS[int(lmy[0].argmax().item())]
+                        pred_dx = _sample_mouse_bucket(lmx[0], MOUSE_X_BUCKETS, cfg.mouse_temperature, cfg.mouse_top_k)
+                        pred_dy = _sample_mouse_bucket(lmy[0], MOUSE_Y_BUCKETS, cfg.mouse_temperature, cfg.mouse_top_k)
 
                     sender.apply_keys(pred_keys)
                     sender.send_mouse_move(pred_dx, pred_dy)

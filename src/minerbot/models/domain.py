@@ -11,13 +11,13 @@ from pydantic import BaseModel, Field
 KEY_NAMES: tuple[str, ...] = ("W", "A", "S", "D", "Space", "Shift", "LMB")
 NUM_KEYS: int = len(KEY_NAMES)
 
-MOUSE_X_BUCKETS: tuple[int, ...] = (-60, -25, -8, 0, 8, 25, 60)
-MOUSE_Y_BUCKETS: tuple[int, ...] = (-30, -10, 0, 10, 30)
+MOUSE_X_BUCKETS: tuple[int, ...] = (-140, -75, -40, -20, -10, -4, 0, 4, 10, 20, 40, 75, 140)
+MOUSE_Y_BUCKETS: tuple[int, ...] = (-80, -40, -20, -8, 0, 8, 20, 40, 80)
 NUM_MOUSE_X: int = len(MOUSE_X_BUCKETS)
 NUM_MOUSE_Y: int = len(MOUSE_Y_BUCKETS)
 
-FRAME_WIDTH: int = 160
-FRAME_HEIGHT: int = 90
+FRAME_WIDTH: int = 256
+FRAME_HEIGHT: int = 144
 TARGET_FPS: int = 20
 SEQUENCE_LENGTH: int = 16
 
@@ -51,7 +51,7 @@ class McOptions(BaseModel):
 
 
 class PipelineConfig(BaseModel):
-    backbone: str = Field(default="mobilenetv3_small_100")
+    backbone: str = Field(default="resnet18")
     pretrained: bool = Field(default=True)
     sequence_length: int = Field(default=SEQUENCE_LENGTH, ge=2)
     batch_size: int = Field(default=16, ge=1)
@@ -67,6 +67,10 @@ class PipelineConfig(BaseModel):
     frame_height: int = Field(default=FRAME_HEIGHT, ge=16)
     use_amp: bool = Field(default=True)
     seed: int = Field(default=42)
+    correction_weight: float = Field(default=4.0, ge=1.0)
+    mouse_temperature: float = Field(default=0.75, gt=0.0)
+    mouse_top_k: int = Field(default=3, ge=1)
+    horizontal_flip_prob: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
 class SessionState(BaseModel):

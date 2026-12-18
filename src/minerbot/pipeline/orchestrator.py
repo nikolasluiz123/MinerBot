@@ -53,6 +53,7 @@ class Orchestrator:
         epochs: int = 10,
         learning_rate: float = 1e-4,
         early_stopping_patience: int = 5,
+        correction_weight: float = 4.0,
         batch_size: Optional[int] = None,
         on_epoch_end: Optional[EpochCallback] = None,
     ) -> ModelState:
@@ -61,6 +62,7 @@ class Orchestrator:
         base_cfg.epochs = epochs
         base_cfg.learning_rate = learning_rate
         base_cfg.early_stopping_patience = early_stopping_patience
+        base_cfg.correction_weight = correction_weight
         if batch_size is not None:
             base_cfg.batch_size = batch_size
 
