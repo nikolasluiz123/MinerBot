@@ -8,6 +8,14 @@ Use este fluxo depois de treinar um modelo. Avance das métricas offline ao test
 minerbot validar --modelo v1_base
 ```
 
+Para salvar as tabelas do relatório junto aos arquivos do modelo, use `--salvar-md`. O comando cria ou sobrescreve `workspace/modelos/v1_base/validacao.md`:
+
+```powershell
+minerbot validar --modelo v1_base --salvar-md
+```
+
+O arquivo contém a saída formatada exibida no console, preservada como bloco de texto Markdown.
+
 Por padrão, são avaliadas as sessões inteiras reservadas para validação no primeiro treino. Essas sessões ficam registradas no estado e são reutilizadas em retreinos, permitindo comparar versões sobre o mesmo conjunto. O relatório inclui F1 por tecla, acurácia e erro médio aproximado do mouse, com métricas por sessão/range.
 
 Investigue ranges ou ações com resultados fracos. Para uma avaliação visual da sessão reservada:

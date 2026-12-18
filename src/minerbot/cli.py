@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from io import StringIO
 import subprocess
 from typing import Optional
 
@@ -309,6 +310,7 @@ def validar(
     modelo: Optional[str] = typer.Option(None, "--modelo", "-m", help="Modelo a validar."),
     sessoes: Optional[str] = typer.Option(None, "--sessoes", help="Sessões separadas por vírgula (nome ou TIPO:nome)."),
     replay: bool = typer.Option(False, "--replay", help="Abre janela OpenCV com HUD comparativo."),
+    salvar_md: bool = typer.Option(False, "--salvar-md", help="Salva o relatório exibido no console em Markdown."),
 ) -> None:
     """Avalia F1-score por tecla e acurácia do mouse; opcionalmente abre replay visual."""
     orch = _get_orchestrator()
@@ -337,7 +339,16 @@ def validar(
     table.add_row("Erro médio Mouse X (px bucket)", f"{report.mouse_x_mae:.1f}")
     table.add_row("Erro médio Mouse Y (px bucket)", f"{report.mouse_y_mae:.1f}")
     table.add_row("Amostras Avaliadas", str(report.total_samples))
-    console.print(table)
+    report_output: list[str] = []
+
+    def print_report(item: object) -> None:
+        console.print(item)
+        buffer = StringIO()
+        report_console = Console(file=buffer, width=120, color_system=None, force_terminal=False)
+        report_console.print(item)
+        report_output.append(buffer.getvalue().rstrip())
+
+    print_report(table)
 
     detail = Table(title="Validação por Sessão")
     detail.add_column("Sessão", style="cyan")
@@ -351,7 +362,7 @@ def validar(
         detail.add_row(name, session_range(name), f"{metrics['mean_key_f1']:.3f}",
                        f"{metrics['mouse_x_acc']:.3f}", f"{metrics['mouse_y_acc']:.3f}",
                        str(int(metrics['samples'])))
-    console.print(detail)
+    print_report(detail)
 
     by_range: dict[str, list[dict[str, float]]] = {}
     for label, metrics in report.session_metrics.items():
@@ -368,7 +379,16 @@ def validar(
         ranges.add_row(range_name, str(len(rows)), f"{weighted('mean_key_f1'):.3f}",
                        f"{weighted('mouse_x_acc'):.3f} / {weighted('mouse_x_mae'):.1f}",
                        f"{weighted('mouse_y_acc'):.3f} / {weighted('mouse_y_mae'):.1f}")
-    console.print(ranges)
+    print_report(ranges)
+
+    if salvar_md:
+        report_path = orch.workspace.model_dir(model_name) / "validacao.md"
+        report_path.write_text(
+            f"# Validação: {report.model_name}\n\n"
+            "```text\n" + "\n\n".join(report_output) + "\n```\n",
+            encoding="utf-8",
+        )
+        console.print(f"[green]Relatório Markdown salvo em: {report_path}[/green]")
 
     if replay:
         sessions = orch.state_store.list_recorded_session_paths(include_corrections=True)

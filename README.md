@@ -8,6 +8,12 @@ O ciclo inclui gravação de dados, treinamento, validação offline, execução
 - [Validação e correções](docs/validacao.md): métricas, replay, teste no jogo e ciclo de correção.
 - [Dados e estado do modelo](docs/dados-do-modelo.md): arquivos do workspace, checkpoints e campos do `state.json`.
 
+## Caso de uso: mineração em servidores Rankup
+
+Em servidores de Minecraft do tipo **Rankup**, a mineração costuma acontecer em áreas formadas por grandes blocos de minérios. Um bloco pode conter um único tipo de minério ou uma combinação de vários tipos. A atividade consiste em minerar esses blocos repetidamente e avançar na progressão do servidor.
+
+Esse cenário é diferente da mineração padrão do Minecraft, em que o jogador explora cavernas e quebra minérios distribuídos pelo mundo. O MinerBot foi criado para aprender, a partir das gravações de um jogador, os padrões de movimento, mira e uso das teclas durante a mineração nesses ambientes, e então reproduzi-los no jogo. Assim, a gravação fornece exemplos do comportamento que o modelo aprende; o agente não depende de uma rota fixa codificada para cada mina.
+
 ## Requisitos
 
 - Windows (captura `dxcam`, Raw Input `WM_INPUT` e comandos `SendInput` usam APIs nativas).
