@@ -76,6 +76,13 @@ def _shutdown_after_training(enabled: bool, state: ModelState) -> None:
     subprocess.run(["shutdown", "/s", "/t", "0"], check=True)
 
 
+def _parse_shutdown(value: str) -> bool:
+    normalized = value.casefold()
+    if normalized not in {"true", "false"}:
+        raise typer.BadParameter("use 'true' ou 'false'")
+    return normalized == "true"
+
+
 @app.command()
 def unlock(nome: str = typer.Argument(..., help="'all', nome ou identificador tipo:nome da sessão.")) -> None:
     """Desbloqueia todas as sessões ou uma sessão específica."""
@@ -123,7 +130,7 @@ def treinar(
     peso_correcao: float = typer.Option(4.0, "--peso-correcao", min=1.0, help="Peso das janelas de correção DAgger."),
     lr: float = typer.Option(3e-4, "--lr", help="Taxa de aprendizado inicial."),
     paciencia: int = typer.Option(5, "--paciencia", help="Épocas sem melhora na validação antes de parar."),
-    shutdown: bool = typer.Option(False, "--shutdown", is_flag=False, help="Desliga a máquina após o treino concluído (padrão: false)."),
+    shutdown: str = typer.Option("false", "--shutdown", help="Desliga a máquina após o treino concluído: true ou false (padrão: false)."),
 ) -> None:
     """Treina um novo modelo CNN + GRU a partir das sessões gravadas."""
     orch = _get_orchestrator()
@@ -146,7 +153,7 @@ def treinar(
         f"Épocas executadas: {state.current_epoch}/{state.total_epochs}. "
         f"{'Parada antecipada.' if state.stopped_early else ''}"
     )
-    _shutdown_after_training(shutdown, state)
+    _shutdown_after_training(_parse_shutdown(shutdown), state)
 
 
 @app.command()
@@ -155,7 +162,7 @@ def iniciar(
     modelo: Optional[str] = typer.Option(None, "--modelo", help="Nome do modelo a treinar."),
     epocas: int = typer.Option(20, "--epocas", "-e", help="Épocas de treino após gravação."),
     paciencia: int = typer.Option(5, "--paciencia", help="Épocas sem melhora na validação antes de parar."),
-    shutdown: bool = typer.Option(False, "--shutdown", is_flag=False, help="Desliga a máquina após o treino concluído (padrão: false)."),
+    shutdown: str = typer.Option("false", "--shutdown", help="Desliga a máquina após o treino concluído: true ou false (padrão: false)."),
 ) -> None:
     """Grava gameplay até Ctrl+C/F8 e emenda automaticamente o treinamento."""
     orch = _get_orchestrator()
@@ -182,7 +189,7 @@ def iniciar(
     console.print(
         f"[bold green]Pipeline concluído ({model_state.stage.value})![/bold green]"
     )
-    _shutdown_after_training(shutdown, model_state)
+    _shutdown_after_training(_parse_shutdown(shutdown), model_state)
 
 
 @app.command()
@@ -192,7 +199,7 @@ def retreinar(
     epocas: int = typer.Option(10, "--epocas", "-e", help="Épocas de fine-tuning."),
     lr: float = typer.Option(1e-4, "--lr", help="Learning rate reduzido para fine-tuning."),
     paciencia: int = typer.Option(5, "--paciencia", help="Épocas sem melhora na validação antes de parar."),
-    shutdown: bool = typer.Option(False, "--shutdown", is_flag=False, help="Desliga a máquina após o treino concluído (padrão: false)."),
+    shutdown: str = typer.Option("false", "--shutdown", help="Desliga a máquina após o treino concluído: true ou false (padrão: false)."),
 ) -> None:
     """Faz fine-tuning em um modelo existente somando novas sessões e correções (DAgger)."""
     orch = _get_orchestrator()
@@ -221,13 +228,13 @@ def retreinar(
         f"Épocas executadas: {state.current_epoch}/{state.total_epochs}. "
         f"{'Parada antecipada.' if state.stopped_early else ''}"
     )
-    _shutdown_after_training(shutdown, state)
+    _shutdown_after_training(_parse_shutdown(shutdown), state)
 
 
 @app.command()
 def continuar(
     modelo: Optional[str] = typer.Option(None, "--modelo", "-m", help="Nome do treino interrompido."),
-    shutdown: bool = typer.Option(False, "--shutdown", is_flag=False, help="Desliga a máquina após o treino concluído (padrão: false)."),
+    shutdown: str = typer.Option("false", "--shutdown", help="Desliga a máquina após o treino concluído: true ou false (padrão: false)."),
 ) -> None:
     """Lista execuções interrompidas e retoma exatamente do último checkpoint."""
     orch = _get_orchestrator()
@@ -235,7 +242,7 @@ def continuar(
     console.print(Panel.fit(f"Retomando treino: [bold]{target}[/bold]", border_style="yellow"))
     state = orch.resume_model(name=target, on_epoch_end=_epoch_printer)
     console.print(f"[bold green]Treino retomado e concluído ({state.stage.value})![/bold green]")
-    _shutdown_after_training(shutdown, state)
+    _shutdown_after_training(_parse_shutdown(shutdown), state)
 
 
 @app.command()
