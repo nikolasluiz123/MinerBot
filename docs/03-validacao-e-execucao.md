@@ -1,4 +1,4 @@
-# Validação e correções
+# 03 — Validação e execução
 
 Use este fluxo depois de treinar um modelo. Avance das métricas offline ao teste controlado no Minecraft; se encontrar falhas, colete exemplos corrigidos e retreine.
 
@@ -54,7 +54,7 @@ minerbot play --model v1_base
 
 `F8` encerra o agente e solta as teclas. Se a janela do Minecraft perder o foco, as teclas são soltas e a execução pausa até o foco voltar. `--no-require-focus` desativa essa proteção para testes sintéticos.
 
-## 4. Corrigir falhas com DAgger
+## 4. Correções DAgger
 
 Se o agente falhar em situações específicas, ative a coleta de correções:
 
@@ -70,6 +70,10 @@ Após coletar correções, retreine para incorporar os exemplos e repita a valid
 minerbot finetune --model v1_base --name v2_dagger --epochs 10 --correction-weight 4.0
 ```
 
-`--correction-weight` controla a frequência relativa com que janelas das sessões de correção entram no treino. O padrão é `4.0`: cada janela de correção recebe quatro vezes o peso de amostragem de uma janela normal. Aumente o valor para priorizar mais as correções ou reduza-o para aproximar o treino do equilíbrio normal; o mínimo permitido é `1.0`.
+O parâmetro `--correction-weight` controla a frequência relativa das janelas de correção no treino. Seu padrão é `4.0` e o mínimo é `1.0`; consulte [02 — Treinamento](02-treinamento.md#opcoes-e-divisao-dos-dados) para detalhes.
 
 A nova execução deve passar pelas métricas offline, pelo dry-run e pelo teste controlado. Repita coleta e retreino enquanto identificar falhas relevantes.
+
+---
+
+← [02 — Treinamento](02-treinamento.md) · Próximo: [04 — Dados e workspace](04-dados-e-workspace.md) →

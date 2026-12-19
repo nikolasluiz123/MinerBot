@@ -1,4 +1,4 @@
-# Dados e estado do modelo
+# 04 — Dados e workspace
 
 MinerBot mantém dados gravados, correções e artefatos de modelos em `workspace/`, ou no caminho definido por `MINERBOT_WORKSPACE`.
 
@@ -39,3 +39,23 @@ Os nomes de campos seguem o schema serializado pelo pacote; versões futuras pod
 Cada sessão ou correção também tem `state.json`. Ele registra nome/tipo, etapa (`RECORDING`, `RECORDED`, `LOCKED` etc.), quantidade de frames, duração e metadados da gravação. Durante o treino, as sessões participantes ficam temporariamente em `LOCKED` para evitar alterações concorrentes.
 
 Use `minerbot status` para uma visão resumida do workspace. Preserve `state.json` junto dos arquivos correspondentes; ele permite ao CLI identificar sessões utilizáveis e interpretar o estado dos modelos.
+
+## Desbloquear sessões
+
+Durante o treinamento, as sessões participantes ficam temporariamente em `LOCKED` para evitar alterações concorrentes. Se o processo for interrompido antes de liberar as sessões, desbloqueie as necessárias pelo nome:
+
+```powershell
+minerbot sessions unlock mina_ferro_0_50
+```
+
+Para desbloquear todas as sessões bloqueadas:
+
+```powershell
+minerbot sessions unlock --all
+```
+
+Confira o resultado com `minerbot status`. Para voltar à etapa de validação e execução, consulte [03 — Validação e execução](03-validacao-e-execucao.md).
+
+---
+
+← [03 — Validação e execução](03-validacao-e-execucao.md) · [README](../README.md)
