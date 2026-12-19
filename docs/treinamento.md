@@ -67,3 +67,5 @@ minerbot retreinar --modelo v1_base --novo-nome v2_dagger --epocas 10
 ```
 
 O modelo pai serve como inicialização dos pesos. O novo modelo registra seu próprio estado e seus próprios conjuntos de treino e validação.
+
+As sessões gravadas novas entram com peso de amostragem convencional (`1.0`), como as demais sessões normais. Somente as sessões de correção DAgger recebem o peso definido por `--peso-correcao` (padrão `4.0`), ou seja, suas janelas têm quatro vezes a chance de serem amostradas em relação às janelas normais. Sessões reservadas para validação não participam do ajuste dos pesos.
