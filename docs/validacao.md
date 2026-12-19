@@ -67,7 +67,9 @@ Pressione `F9` para assumir o controle manual. O bot pausa, solta as teclas e gr
 Após coletar correções, retreine para incorporar os exemplos e repita a validação desde o início:
 
 ```powershell
-minerbot retreinar --modelo v1_base --novo-nome v2_dagger --epocas 10
+minerbot retreinar --modelo v1_base --novo-nome v2_dagger --epocas 10 --peso-correcao 4.0
 ```
+
+`--peso-correcao` controla a frequência relativa com que janelas das sessões de correção entram no treino. O padrão é `4.0`: cada janela de correção recebe quatro vezes o peso de amostragem de uma janela normal. Aumente o valor para priorizar mais as correções ou reduza-o para aproximar o treino do equilíbrio normal; o mínimo permitido é `1.0`.
 
 A nova execução deve passar pelas métricas offline, pelo dry-run e pelo teste controlado. Repita coleta e retreino enquanto identificar falhas relevantes.

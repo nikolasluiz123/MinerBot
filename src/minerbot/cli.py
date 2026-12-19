@@ -199,6 +199,7 @@ def retreinar(
     epocas: int = typer.Option(10, "--epocas", "-e", help="Épocas de fine-tuning."),
     lr: float = typer.Option(1e-4, "--lr", help="Learning rate reduzido para fine-tuning."),
     paciencia: int = typer.Option(5, "--paciencia", help="Épocas sem melhora na validação antes de parar."),
+    peso_correcao: float = typer.Option(4.0, "--peso-correcao", min=1.0, help="Peso de amostragem das janelas de correção DAgger."),
     shutdown: str = typer.Option("false", "--shutdown", help="Desliga a máquina após o treino concluído: true ou false (padrão: false)."),
 ) -> None:
     """Faz fine-tuning em um modelo existente somando novas sessões e correções (DAgger)."""
