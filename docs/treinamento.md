@@ -68,4 +68,16 @@ minerbot retreinar --modelo v1_base --novo-nome v2_dagger --epocas 10
 
 O modelo pai serve como inicialização dos pesos. O novo modelo registra seu próprio estado e seus próprios conjuntos de treino e validação.
 
+## Usar um modelo durante o retreino
+
+É seguro continuar usando `minerator_v4_1` enquanto o retreino gera `minerator_v4_2`, desde que o novo treino use outro nome. Cada modelo tem uma pasta própria em `workspace/modelos/<nome>/`; o retreino carrega `best_model.pt` do modelo pai como inicialização e grava os checkpoints e o estado do novo modelo na pasta do novo nome. Assim, treinar `minerator_v4_2` não altera os arquivos de `minerator_v4_1`, e `minerbot jogar --modelo minerator_v4_1` continua carregando a versão original.
+
+Exemplo:
+
+```powershell
+minerbot retreinar --modelo minerator_v4_1 --novo-nome minerator_v4_2 --epocas 10
+```
+
+Não use `minerator_v4_1` como `--novo-nome`: o comando grava no diretório correspondente ao nome de destino e pode substituir o estado e os checkpoints existentes. Se o treino e o jogo rodarem ao mesmo tempo no mesmo computador, o consumo compartilhado de CPU/GPU pode deixar ambos mais lentos; isso não mistura nem modifica os pesos já carregados pelo jogo.
+
 As sessões gravadas novas entram com peso de amostragem convencional (`1.0`), como as demais sessões normais. Somente as sessões de correção DAgger recebem o peso definido por `--peso-correcao` (padrão `4.0`), ou seja, suas janelas têm quatro vezes a chance de serem amostradas em relação às janelas normais. Sessões reservadas para validação não participam do ajuste dos pesos.
