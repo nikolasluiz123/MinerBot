@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import random
-import re
 from pathlib import Path
 from typing import Sequence
 
@@ -70,12 +69,6 @@ def split_sessions_by_name(
     val_sessions = items[:val_count]
     train_sessions = items[val_count:]
     return train_sessions, val_sessions
-
-
-def session_range(name: str) -> str:
-    """Extrai o range antes do sufixo numérico opcional de repetição."""
-    match = re.search(r"_(\d+)_(\d+)(?:_\d+)?$", name)
-    return f"{match.group(1)}_{match.group(2)}" if match else "sem range"
 
 
 class MiningSequenceDataset(Dataset):

@@ -4,25 +4,26 @@ from __future__ import annotations
 
 import queue
 import threading
-import time
-from collections import deque
 from pathlib import Path
 from typing import Callable, Optional
 
 import h5py
 import numpy as np
 
-from minerbot.capture.inputs import (
-    RawMouseTracker,
+from minerbot.capture.keyboard import (
     VK_F6,
     VK_F7,
     VK_F8,
     is_vk_pressed,
     read_keys_state,
 )
-from minerbot.capture.screen import ScreenCapturer
+from minerbot.capture.mouse import RawMouseTracker
+from minerbot.capture.screen import DxcamScreenCapturer
+from minerbot.pipeline.timing import LoopPacer
+from minerbot.pipeline.hotkeys import HotkeyEdgeDetector
+from minerbot.pipeline.buffer import DiscardRingBuffer
 from minerbot.infrastructure.mc_options import read_mc_options
-from minerbot.infrastructure.state_store import StateStore
+from minerbot.infrastructure.session_repo import SessionRepository
 from minerbot.infrastructure.workspace import WorkspaceManager
 from minerbot.models.domain import (
     FRAME_HEIGHT,
@@ -71,19 +72,25 @@ class AsyncH5Writer:
         return self.frames_written
 
     def _run(self) -> None:
+        H5BatchWriter.write(self)
+
+
+class H5BatchWriter:
+    @staticmethod
+    def write(writer) -> None:
         batch_frames: list[np.ndarray] = []
         batch_keys: list[np.ndarray] = []
         batch_dx: list[int] = []
         batch_dy: list[int] = []
 
         try:
-            with h5py.File(self.h5_path, "w") as f:
+            with h5py.File(writer.h5_path, "w") as f:
                 ds_frames = f.create_dataset(
                     "frames",
-                    shape=(0, self.height, self.width, 3),
-                    maxshape=(None, self.height, self.width, 3),
+                    shape=(0, writer.height, writer.width, 3),
+                    maxshape=(None, writer.height, writer.width, 3),
                     dtype="uint8",
-                    chunks=(32, self.height, self.width, 3),
+                    chunks=(32, writer.height, writer.width, 3),
                     compression="lzf",
                 )
                 ds_keys = f.create_dataset(
@@ -112,9 +119,9 @@ class AsyncH5Writer:
                     if not batch_frames:
                         return
                     n = len(batch_frames)
-                    cur = self.frames_written
+                    cur = writer.frames_written
                     new_total = cur + n
-                    ds_frames.resize((new_total, self.height, self.width, 3))
+                    ds_frames.resize((new_total, writer.height, writer.width, 3))
                     ds_keys.resize((new_total, NUM_KEYS))
                     ds_dx.resize((new_total,))
                     ds_dy.resize((new_total,))
@@ -124,14 +131,14 @@ class AsyncH5Writer:
                     ds_dx[cur:new_total] = np.asarray(batch_dx, dtype=np.int32)
                     ds_dy[cur:new_total] = np.asarray(batch_dy, dtype=np.int32)
 
-                    self.frames_written = new_total
+                    writer.frames_written = new_total
                     batch_frames.clear()
                     batch_keys.clear()
                     batch_dx.clear()
                     batch_dy.clear()
 
                 while True:
-                    item = self._queue.get()
+                    item = writer._queue.get()
                     if item is None:
                         flush()
                         f.flush()
@@ -144,7 +151,7 @@ class AsyncH5Writer:
                     if len(batch_frames) >= 32:
                         flush()
         except Exception as exc:
-            self.error = exc
+            writer.error = exc
 
 
 class SessionRecorder:
@@ -153,113 +160,137 @@ class SessionRecorder:
     def __init__(
         self,
         workspace: WorkspaceManager,
-        state_store: StateStore,
+        session_repository: SessionRepository,
         fps: int = TARGET_FPS,
         discard_seconds: int = 5,
+        capturer_factory=DxcamScreenCapturer,
+        mouse_tracker_factory=RawMouseTracker,
+        writer_factory=AsyncH5Writer,
+        key_reader=read_keys_state,
+        hotkey_reader=is_vk_pressed,
+        options_reader=read_mc_options,
+        capturer_starter=None,
+        mouse_tracker_starter=None,
+        pacer_factory=LoopPacer,
+        ring_buffer_factory=DiscardRingBuffer,
     ) -> None:
         self.workspace = workspace
-        self.state_store = state_store
+        self.session_repository = session_repository
         self.fps = fps
         self.discard_capacity = max(1, discard_seconds * fps)
+        self.capturer_factory = capturer_factory
+        self.mouse_tracker_factory = mouse_tracker_factory
+        self.writer_factory = writer_factory
+        self.key_reader = key_reader
+        self.hotkey_reader = hotkey_reader
+        self.options_reader = options_reader
+        self.capturer_starter = capturer_starter or (lambda resource: resource.start())
+        self.mouse_tracker_starter = mouse_tracker_starter or (lambda resource: resource.start())
+        self.pacer_factory = pacer_factory
+        self.ring_buffer_factory = ring_buffer_factory
 
-    def record(
-        self,
-        session_name: str,
-        kind: SessionKind = SessionKind.SESSAO,
-        start_paused: bool = False,
-        on_status: Optional[StatusCallback] = None,
-    ) -> SessionState:
-        existing = any(item.name == session_name for item in self.state_store.list_sessions())
-        if existing:
-            raise ValueError(f"Já existe uma sessão com o nome '{session_name}'. Escolha outro nome.")
+    def record(self, session_name: str, kind: SessionKind = SessionKind.SESSAO,
+               start_paused: bool = False,
+               on_status: Optional[StatusCallback] = None) -> SessionState:
+        self._ensure_name_available(session_name)
+        state = self._create_session_state(session_name, kind)
         h5_path = self.workspace.session_h5_path(session_name, kind)
-        state = SessionState(
-            name=session_name,
-            kind=kind,
-            stage=RunStage.RECORDING,
-            fps=self.fps,
-            mc_options=read_mc_options(),
-        )
-        self.state_store.save_session_state(state)
+        self.session_repository.save(state)
+        loop = SessionRecordingLoop(self, state, h5_path, start_paused, on_status)
+        return loop.run()
 
-        capturer = ScreenCapturer(FRAME_WIDTH, FRAME_HEIGHT)
-        mouse_tracker = RawMouseTracker()
-        writer = AsyncH5Writer(h5_path, FRAME_WIDTH, FRAME_HEIGHT)
+    def _ensure_name_available(self, session_name: str) -> None:
+        if any(item.name == session_name for item in self.session_repository.list()):
+            raise ValueError(f"Já existe uma sessão com o nome '{session_name}'. Escolha outro nome.")
 
-        ring_buffer: deque[tuple[np.ndarray, np.ndarray, int, int]] = deque(
-            maxlen=self.discard_capacity
-        )
-        paused = start_paused
-        prev_f6 = False
-        prev_f7 = False
+    def _create_session_state(self, session_name: str, kind: SessionKind) -> SessionState:
+        return SessionState(name=session_name, kind=kind, stage=RunStage.RECORDING,
+                            fps=self.fps, mc_options=self.options_reader())
 
-        def notify(msg: str) -> None:
-            if on_status is not None:
-                on_status(msg)
 
-        writer.start()
-        capturer.start()
-        mouse_tracker.start()
+class SessionRecordingLoop:
+    """Executa um loop de gravação com recursos fornecidos pelo chamador."""
 
-        interval = 1.0 / self.fps
-        notify(
-            f"Gravação '{session_name}' iniciada ({'PAUSADA' if paused else 'GRAVANDO'}). "
+    def __init__(self, recorder, state: SessionState, h5_path: Path, start_paused: bool,
+                 on_status: Optional[StatusCallback]) -> None:
+        self.recorder = recorder
+        self.state = state
+        self.h5_path = h5_path
+        self.paused = start_paused
+        self.on_status = on_status
+        self.capturer = recorder.capturer_factory(FRAME_WIDTH, FRAME_HEIGHT)
+        self.mouse_tracker = recorder.mouse_tracker_factory()
+        self.writer = recorder.writer_factory(h5_path, FRAME_WIDTH, FRAME_HEIGHT)
+        self.ring_buffer = recorder.ring_buffer_factory(recorder.discard_capacity)
+        self.edges = HotkeyEdgeDetector()
+
+    def run(self) -> SessionState:
+        self.writer.start()
+        self.recorder.capturer_starter(self.capturer)
+        self.recorder.mouse_tracker_starter(self.mouse_tracker)
+        pacer = self.recorder.pacer_factory(self.recorder.fps)
+        self._notify(
+            f"Gravação '{self.state.name}' iniciada ({'PAUSADA' if self.paused else 'GRAVANDO'}). "
             "[F6] Pausar/Retomar | [F7] Descartar 5s | [F8 / Ctrl+C] Finalizar"
         )
-
         try:
-            while True:
-                t0 = time.perf_counter()
-
-                f8_now = is_vk_pressed(VK_F8)
-                if f8_now:
-                    notify("F8 pressionado: encerrando gravação...")
-                    break
-
-                f6_now = is_vk_pressed(VK_F6)
-                if f6_now and not prev_f6:
-                    paused = not paused
-                    mouse_tracker.consume_delta()
-                    notify("Gravação PAUSADA (F6)." if paused else "Gravação RETOMADA (F6).")
-                prev_f6 = f6_now
-
-                f7_now = is_vk_pressed(VK_F7)
-                if f7_now and not prev_f7:
-                    discarded = len(ring_buffer)
-                    ring_buffer.clear()
-                    notify(f"Buffer limpo (F7): {discarded} frames (~5s) descartados.")
-                prev_f7 = f7_now
-
-                if not paused:
-                    frame = capturer.grab()
-                    keys = read_keys_state()
-                    dx, dy = mouse_tracker.consume_delta()
-                    if frame is not None:
-                        if len(ring_buffer) == self.discard_capacity:
-                            oldest = ring_buffer.popleft()
-                            writer.enqueue(*oldest)
-                        ring_buffer.append((frame, keys, dx, dy))
-                else:
-                    mouse_tracker.consume_delta()
-
-                elapsed = time.perf_counter() - t0
-                sleep_for = interval - elapsed
-                if sleep_for > 0:
-                    time.sleep(sleep_for)
+            self._run_ticks(pacer)
         except KeyboardInterrupt:
-            notify("Ctrl+C recebido: finalizando gravação com segurança...")
+            self._notify("Ctrl+C recebido: finalizando gravação com segurança...")
         finally:
-            while ring_buffer:
-                writer.enqueue(*ring_buffer.popleft())
-            total_frames = writer.stop_and_wait()
-            mouse_tracker.stop()
-            capturer.close()
+            self._finalize()
+        return self.state
 
-            state.frame_count = total_frames
-            state.duration_seconds = round(total_frames / max(1, self.fps), 2)
-            state.stage = RunStage.RECORDED if total_frames > 0 else RunStage.FAILED
-            if total_frames == 0:
-                state.error_message = "Nenhum frame capturado."
-            self.state_store.save_session_state(state)
+    def _run_ticks(self, pacer) -> None:
+        while True:
+            pacer.tick()
+            if self._finish_requested():
+                break
+            self._process_hotkeys()
+            self._capture_tick()
+            pacer.sleep_remaining()
 
-        return state
+    def _finish_requested(self) -> bool:
+        if not self.recorder.hotkey_reader(VK_F8):
+            return False
+        self._notify("F8 pressionado: encerrando gravação...")
+        return True
+
+    def _process_hotkeys(self) -> None:
+        if self.edges.just_pressed(VK_F6, self.recorder.hotkey_reader(VK_F6)):
+            self.paused = not self.paused
+            self.mouse_tracker.consume_delta()
+            self._notify("Gravação PAUSADA (F6)." if self.paused else "Gravação RETOMADA (F6).")
+        if self.edges.just_pressed(VK_F7, self.recorder.hotkey_reader(VK_F7)):
+            discarded = len(self.ring_buffer)
+            self.ring_buffer.clear()
+            self._notify(f"Buffer limpo (F7): {discarded} frames (~5s) descartados.")
+
+    def _capture_tick(self) -> None:
+        if self.paused:
+            self.mouse_tracker.consume_delta()
+            return
+        frame = self.capturer.grab()
+        keys = self.recorder.key_reader()
+        dx, dy = self.mouse_tracker.consume_delta()
+        if frame is not None:
+            oldest = self.ring_buffer.push((frame, keys, dx, dy))
+            if oldest is not None:
+                self.writer.enqueue(*oldest)
+
+    def _finalize(self) -> None:
+        for item in self.ring_buffer.drain():
+            self.writer.enqueue(*item)
+        total_frames = self.writer.stop_and_wait()
+        self.mouse_tracker.stop()
+        self.capturer.close()
+        self.state.frame_count = total_frames
+        self.state.duration_seconds = round(total_frames / max(1, self.recorder.fps), 2)
+        self.state.stage = RunStage.RECORDED if total_frames > 0 else RunStage.FAILED
+        if total_frames == 0:
+            self.state.error_message = "Nenhum frame capturado."
+        self.recorder.session_repository.save(self.state)
+
+    def _notify(self, message: str) -> None:
+        if self.on_status is not None:
+            self.on_status(message)

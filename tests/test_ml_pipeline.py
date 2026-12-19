@@ -9,7 +9,9 @@ import numpy as np
 import torch
 
 from minerbot.capture.screen import preprocess_frame
-from minerbot.infrastructure.state_store import StateStore
+from minerbot.infrastructure.session_repo import SessionRepository
+from minerbot.infrastructure.model_repo import ModelRepository
+from minerbot.infrastructure.lock_manager import SessionLockManager
 from minerbot.infrastructure.workspace import WorkspaceManager
 from minerbot.ml.dataset import (
     MiningSequenceDataset,
@@ -18,7 +20,7 @@ from minerbot.ml.dataset import (
 )
 from minerbot.ml.model import MinerNet
 from minerbot.ml.trainer import Trainer
-from minerbot.ml.validator import evaluate_model
+from minerbot.ml.validator import ModelEvaluator
 from minerbot.models.domain import (
     FRAME_HEIGHT,
     FRAME_WIDTH,
@@ -36,7 +38,7 @@ from minerbot.models.domain import (
 
 def _create_dummy_session(
     ws: WorkspaceManager,
-    store: StateStore,
+    store: SessionRepository,
     name: str,
     n_frames: int = 24,
 ) -> Path:
@@ -53,7 +55,7 @@ def _create_dummy_session(
         f.create_dataset("mouse_dx", data=dx)
         f.create_dataset("mouse_dy", data=dy)
 
-    store.save_session_state(
+    store.save(
         SessionState(
             name=name,
             kind=SessionKind.SESSAO,
@@ -73,8 +75,9 @@ def test_preprocess_and_discretize() -> None:
     assert small.dtype == np.uint8
 
     bx, by = discretize_mouse(-55, 28)
-    assert MOUSE_X_BUCKETS[bx] == -60
-    assert MOUSE_Y_BUCKETS[by] == 30
+    # Buckets válidos no domínio são usados como classes do modelo.
+    assert MOUSE_X_BUCKETS[bx] == -40
+    assert MOUSE_Y_BUCKETS[by] == 20
 
 
 def test_split_sessions_no_leakage(tmp_path: Path) -> None:
@@ -106,11 +109,13 @@ def test_model_forward_and_incremental_step() -> None:
 
 def test_trainer_train_resume_finetune_and_validate(tmp_path: Path) -> None:
     ws = WorkspaceManager(tmp_path / "ws")
-    store = StateStore(ws)
-    _create_dummy_session(ws, store, "sess_a", n_frames=20)
-    _create_dummy_session(ws, store, "sess_b", n_frames=20)
+    sessions = SessionRepository(ws)
+    models = ModelRepository(ws)
+    locks = SessionLockManager(sessions)
+    _create_dummy_session(ws, sessions, "sess_a", n_frames=20)
+    _create_dummy_session(ws, sessions, "sess_b", n_frames=20)
 
-    trainer = Trainer(ws, store)
+    trainer = Trainer(ws, sessions, models, locks)
     cfg = PipelineConfig(
         backbone="mobilenetv3_small_100",
         pretrained=False,
@@ -127,12 +132,12 @@ def test_trainer_train_resume_finetune_and_validate(tmp_path: Path) -> None:
     assert ws.last_checkpoint_path("v1_test").exists()
 
     # Simula retomada de +1 época alterando total_epochs no state/config
-    loaded = store.load_model_state("v1_test")
+    loaded = models.load("v1_test")
     assert loaded is not None
     loaded.config.epochs = 3
     loaded.total_epochs = 3
     loaded.stage = RunStage.INTERRUPTED
-    store.save_model_state(loaded)
+    models.save(loaded)
 
     resumed = trainer.resume("v1_test")
     assert resumed.stage == RunStage.TRAINED
@@ -147,6 +152,6 @@ def test_trainer_train_resume_finetune_and_validate(tmp_path: Path) -> None:
     assert ft_state.parent_model == "v1_test"
 
     # Validação offline
-    report = evaluate_model("v2_ft", ws, store)
+    report = ModelEvaluator().evaluate("v2_ft", ws, sessions, models)
     assert report.total_samples > 0
     assert set(report.key_f1.keys()) == {"W", "A", "S", "D", "Space", "Shift", "LMB"}

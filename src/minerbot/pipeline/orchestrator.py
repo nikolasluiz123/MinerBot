@@ -5,10 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from minerbot.infrastructure.state_store import StateStore
+from minerbot.infrastructure.session_repo import SessionRepository
+from minerbot.infrastructure.model_repo import ModelRepository
+from minerbot.infrastructure.lock_manager import SessionLockManager
 from minerbot.infrastructure.workspace import WorkspaceManager
 from minerbot.ml.trainer import EpochCallback, Trainer
-from minerbot.ml.validator import ValidationReport, evaluate_model, replay_session_with_hud
+from minerbot.ml.validator import ValidationReport, ModelEvaluator, load_trained_model
+from minerbot.ml.replay import ReplayPlayer
 from minerbot.models.domain import ModelState, PipelineConfig, SessionKind, SessionState
 from minerbot.pipeline.agent import AgentCallback, MiningAgent
 from minerbot.pipeline.recorder import SessionRecorder, StatusCallback
@@ -19,10 +22,13 @@ class Orchestrator:
 
     def __init__(self, workspace_root: Path | str | None = None) -> None:
         self.workspace = WorkspaceManager(workspace_root)
-        self.state_store = StateStore(self.workspace)
-        self.recorder = SessionRecorder(self.workspace, self.state_store)
-        self.trainer = Trainer(self.workspace, self.state_store)
-        self.agent = MiningAgent(self.workspace, self.state_store)
+        self.session_repository = SessionRepository(self.workspace)
+        self.model_repository = ModelRepository(self.workspace)
+        self.session_locks = SessionLockManager(self.session_repository)
+        self.recorder = SessionRecorder(self.workspace, self.session_repository)
+        self.trainer = Trainer(self.workspace, self.session_repository,
+                               self.model_repository, self.session_locks)
+        self.agent = MiningAgent(self.workspace, self.session_repository, self.model_repository)
 
     def record_session(
         self,
@@ -57,7 +63,7 @@ class Orchestrator:
         batch_size: Optional[int] = None,
         on_epoch_end: Optional[EpochCallback] = None,
     ) -> ModelState:
-        parent_state = self.state_store.load_model_state(parent_model)
+        parent_state = self.model_repository.load(parent_model)
         base_cfg = parent_state.config.model_copy() if parent_state else PipelineConfig()
         base_cfg.epochs = epochs
         base_cfg.learning_rate = learning_rate
@@ -81,10 +87,14 @@ class Orchestrator:
         return self.trainer.resume(model_name=name, on_epoch_end=on_epoch_end)
 
     def validate_model(self, name: str, session_names: Optional[list[str]] = None) -> ValidationReport:
-        return evaluate_model(name, self.workspace, self.state_store, session_names=session_names)
+        return ModelEvaluator().evaluate(
+            name, self.workspace, self.session_repository, self.model_repository,
+            session_names=session_names,
+        )
 
     def replay_model(self, model_name: str, session_h5_path: Path) -> None:
-        replay_session_with_hud(model_name, session_h5_path, self.workspace, self.state_store)
+        model, config, device = load_trained_model(model_name, self.workspace, self.model_repository)
+        ReplayPlayer().play(model, config, device, model_name, session_h5_path)
 
     def run_agent(
         self,

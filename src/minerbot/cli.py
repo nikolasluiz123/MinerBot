@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from io import StringIO
-import subprocess
 from typing import Optional
 
 import typer
@@ -14,8 +12,10 @@ from rich.prompt import IntPrompt, Prompt
 from rich.table import Table
 
 from minerbot.models.domain import ModelState, PipelineConfig, RunStage
-from minerbot.ml.dataset import session_range
 from minerbot.pipeline.orchestrator import Orchestrator
+from minerbot.infrastructure.power import SystemPowerManager
+from minerbot.pipeline.coverage import CoverageAnalyzer
+from minerbot.cli_formatters import validation_tables, render_plain, save_markdown_report, replay_session_path
 
 app = typer.Typer(
     name="minerbot",
@@ -30,7 +30,7 @@ def _get_orchestrator() -> Orchestrator:
 
 
 def _choose_model_interactively(orch: Orchestrator, only_pending: bool = False) -> ModelState:
-    models = orch.state_store.list_pending_models() if only_pending else orch.state_store.list_models()
+    models = orch.model_repository.list_pending() if only_pending else orch.model_repository.list()
     if not models:
         msg = (
             "Nenhum treino interrompido ou pendente encontrado."
@@ -68,12 +68,12 @@ def _epoch_printer(epoch: int, total: int, train_loss: float, val_loss: float, b
     )
 
 
-def _shutdown_after_training(enabled: bool, state: ModelState) -> None:
+def _shutdown_after_training(enabled: bool, state: ModelState, power_manager=None) -> None:
     """Solicita o desligamento do Windows após um treino concluído com sucesso."""
     if not enabled or state.stage != RunStage.TRAINED:
         return
     console.print("[yellow]Treinamento concluído. Desligando a máquina...[/yellow]")
-    subprocess.run(["shutdown", "/s", "/t", "0"], check=True)
+    (power_manager or SystemPowerManager()).shutdown()
 
 
 def _parse_shutdown(value: str) -> bool:
@@ -87,7 +87,7 @@ def _parse_shutdown(value: str) -> bool:
 def unlock(nome: str = typer.Argument(..., help="'all', nome ou identificador tipo:nome da sessão.")) -> None:
     """Desbloqueia todas as sessões ou uma sessão específica."""
     try:
-        unlocked = _get_orchestrator().state_store.unlock_named_sessions(
+        unlocked = _get_orchestrator().session_locks.unlock_named_sessions(
             None if nome.casefold() == "all" else [nome]
         )
     except ValueError as exc:
@@ -250,8 +250,8 @@ def continuar(
 def status() -> None:
     """Exibe sessões gravadas, correções DAgger e modelos treinados."""
     orch = _get_orchestrator()
-    sessions = orch.state_store.list_sessions(include_corrections=True)
-    models = orch.state_store.list_models()
+    sessions = orch.session_repository.list(include_corrections=True)
+    models = orch.model_repository.list()
 
     t_sess = Table(title="Sessões Gravadas & Correções")
     t_sess.add_column("Tipo", style="magenta")
@@ -293,16 +293,8 @@ def status() -> None:
 def cobertura() -> None:
     """Resume sessões, frames e duração por range inferido do sufixo do nome."""
     orch = _get_orchestrator()
-    sessions = orch.state_store.list_sessions(include_corrections=True)
-    grouped: dict[str, dict[str, int | float]] = {}
-    for session in sessions:
-        if session.stage != RunStage.RECORDED:
-            continue
-        label = session_range(session.name)
-        row = grouped.setdefault(label, {"sessions": 0, "frames": 0, "seconds": 0.0})
-        row["sessions"] += 1
-        row["frames"] += session.frame_count
-        row["seconds"] += session.duration_seconds
+    sessions = orch.session_repository.list(include_corrections=True)
+    grouped = CoverageAnalyzer().summarize(sessions)
     table = Table(title="Cobertura de Dados por Range")
     table.add_column("Range", style="cyan")
     table.add_column("Sessões", justify="right")
@@ -338,79 +330,25 @@ def validar(
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=2) from exc
 
-    table = Table(title=f"Métricas Offline - {report.model_name}")
-    table.add_column("Métrica", style="cyan")
-    table.add_column("Valor", justify="right", style="bold")
-
-    for key_name, f1 in report.key_f1.items():
-        table.add_row(f"F1 ({key_name})", f"{f1:.3f}")
-    table.add_row("F1 Médio (Teclas)", f"{report.mean_key_f1:.3f}")
-    table.add_row("Acurácia Mouse X", f"{report.mouse_x_acc:.3f}")
-    table.add_row("Acurácia Mouse Y", f"{report.mouse_y_acc:.3f}")
-    table.add_row("Erro médio Mouse X (px bucket)", f"{report.mouse_x_mae:.1f}")
-    table.add_row("Erro médio Mouse Y (px bucket)", f"{report.mouse_y_mae:.1f}")
-    table.add_row("Amostras Avaliadas", str(report.total_samples))
-    report_output: list[str] = []
-
-    def print_report(item: object) -> None:
-        console.print(item)
-        buffer = StringIO()
-        report_console = Console(file=buffer, width=120, color_system=None, force_terminal=False)
-        report_console.print(item)
-        report_output.append(buffer.getvalue().rstrip())
-
-    print_report(table)
-
-    detail = Table(title="Validação por Sessão")
-    detail.add_column("Sessão", style="cyan")
-    detail.add_column("Range")
-    detail.add_column("F1 Teclas", justify="right")
-    detail.add_column("Mouse X", justify="right")
-    detail.add_column("Mouse Y", justify="right")
-    detail.add_column("Amostras", justify="right")
-    for label, metrics in report.session_metrics.items():
-        name = label.split(":", 1)[-1]
-        detail.add_row(name, session_range(name), f"{metrics['mean_key_f1']:.3f}",
-                       f"{metrics['mouse_x_acc']:.3f}", f"{metrics['mouse_y_acc']:.3f}",
-                       str(int(metrics['samples'])))
-    print_report(detail)
-
-    by_range: dict[str, list[dict[str, float]]] = {}
-    for label, metrics in report.session_metrics.items():
-        by_range.setdefault(session_range(label.split(":", 1)[-1]), []).append(metrics)
-    ranges = Table(title="Resumo por Range")
-    ranges.add_column("Range", style="cyan")
-    ranges.add_column("Sessões", justify="right")
-    ranges.add_column("F1 Teclas", justify="right")
-    ranges.add_column("Mouse X acc/MAE", justify="right")
-    ranges.add_column("Mouse Y acc/MAE", justify="right")
-    for range_name, rows in sorted(by_range.items()):
-        n = sum(row["samples"] for row in rows)
-        weighted = lambda key: sum(row[key] * row["samples"] for row in rows) / max(1, n)
-        ranges.add_row(range_name, str(len(rows)), f"{weighted('mean_key_f1'):.3f}",
-                       f"{weighted('mouse_x_acc'):.3f} / {weighted('mouse_x_mae'):.1f}",
-                       f"{weighted('mouse_y_acc'):.3f} / {weighted('mouse_y_mae'):.1f}")
-    print_report(ranges)
+    summary, detail, ranges = validation_tables(report)
+    rendered_sections = []
+    for section in (summary, detail, ranges):
+        console.print(section)
+        rendered_sections.append(render_plain(section))
 
     if salvar_md:
         report_path = orch.workspace.model_dir(model_name) / "validacao.md"
-        report_path.write_text(
-            f"# Validação: {report.model_name}\n\n"
-            "```text\n" + "\n\n".join(report_output) + "\n```\n",
-            encoding="utf-8",
-        )
+        save_markdown_report(report_path, report.model_name, rendered_sections)
         console.print(f"[green]Relatório Markdown salvo em: {report_path}[/green]")
 
     if replay:
-        sessions = orch.state_store.list_recorded_session_paths(include_corrections=True)
-        val_names = set(report.sessions_evaluated)
-        sessions = [(label, path) for label, path in sessions if label in val_names]
-        if not sessions:
+        sessions = orch.session_repository.list_recorded_paths(include_corrections=True)
+        replay_path = replay_session_path(sessions, set(report.sessions_evaluated))
+        if replay_path is None:
             console.print("[red]Nenhuma sessão do conjunto de validação disponível para replay.[/red]")
             raise typer.Exit(code=1)
-        _, first_h5 = sessions[-1]
-        console.print(f"[cyan]Abrindo replay visual: {first_h5}[/cyan]")
-        orch.replay_model(model_name, first_h5)
+        console.print(f"[cyan]Abrindo replay visual: {replay_path}[/cyan]")
+        orch.replay_model(model_name, replay_path)
 
 
 @app.command()
