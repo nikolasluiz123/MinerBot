@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
-
 import typer
 from rich.console import Console
 from rich.panel import Panel
@@ -12,21 +12,39 @@ from rich.prompt import IntPrompt, Prompt
 from rich.table import Table
 
 from minerbot.models.domain import ModelState, PipelineConfig, RunStage
+from minerbot import __version__
 from minerbot.pipeline.orchestrator import Orchestrator
 from minerbot.infrastructure.power import SystemPowerManager
 from minerbot.pipeline.coverage import CoverageAnalyzer
 from minerbot.cli_formatters import validation_tables, render_plain, save_markdown_report, replay_session_path
 
+_workspace: Optional[Path] = None
 app = typer.Typer(
     name="minerbot",
-    help="Agente autônomo de mineração no Minecraft via Imitation Learning.",
+    help="Autonomous Minecraft mining agent trained with imitation learning.",
     no_args_is_help=True,
+    invoke_without_command=True,
 )
 console = Console()
+sessions_app = typer.Typer(help="Manage recorded sessions.", no_args_is_help=True)
+app.add_typer(sessions_app, name="sessions")
+
+
+@app.callback()
+def main(
+    ctx: typer.Context,
+    workspace: Optional[Path] = typer.Option(None, "--workspace", "-w", help="Workspace directory."),
+    version: bool = typer.Option(False, "--version", "-V", help="Show package version and exit."),
+) -> None:
+    global _workspace
+    _workspace = workspace
+    if version:
+        console.print(__version__)
+        raise typer.Exit()
 
 
 def _get_orchestrator() -> Orchestrator:
-    return Orchestrator()
+    return Orchestrator(_workspace)
 
 
 def _choose_model_interactively(orch: Orchestrator, only_pending: bool = False) -> ModelState:
@@ -52,7 +70,7 @@ def _choose_model_interactively(orch: Orchestrator, only_pending: bool = False) 
         table.add_row(str(idx), m.name, m.stage.value, f"{m.current_epoch}/{m.total_epochs}", val_str)
 
     console.print(table)
-    choice = IntPrompt.ask("Escolha o número do modelo", default=1)
+    choice = IntPrompt.ask("Select model number", default=1)
     if choice < 1 or choice > len(models):
         console.print("[red]Seleção inválida.[/red]")
         raise typer.Exit(code=1)
@@ -76,20 +94,22 @@ def _shutdown_after_training(enabled: bool, state: ModelState, power_manager=Non
     (power_manager or SystemPowerManager()).shutdown()
 
 
-def _parse_shutdown(value: str) -> bool:
-    normalized = value.casefold()
-    if normalized not in {"true", "false"}:
-        raise typer.BadParameter("use 'true' ou 'false'")
-    return normalized == "true"
+def _prompt_or_fail(prompt: str, default: str) -> str:
+    import sys
+    if not sys.stdin.isatty():
+        raise typer.BadParameter(f"{prompt} is required in non-interactive mode; pass it as an option.")
+    return Prompt.ask(prompt, default=default)
 
 
-@app.command()
-def unlock(nome: str = typer.Argument(..., help="'all', nome ou identificador tipo:nome da sessão.")) -> None:
+@sessions_app.command()
+def unlock(names: list[str] = typer.Argument([], help="Session names or type:name identifiers."), all_sessions: bool = typer.Option(False, "--all", help="Unlock every locked session.")) -> None:
     """Desbloqueia todas as sessões ou uma sessão específica."""
     try:
-        unlocked = _get_orchestrator().session_locks.unlock_named_sessions(
-            None if nome.casefold() == "all" else [nome]
-        )
+        if all_sessions and names:
+            raise typer.BadParameter("--all cannot be combined with session names.")
+        if not all_sessions and not names:
+            raise typer.BadParameter("Provide session names or use --all.")
+        unlocked = _get_orchestrator().session_locks.unlock_named_sessions(None if all_sessions else names)
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=2) from exc
@@ -99,15 +119,15 @@ def unlock(nome: str = typer.Argument(..., help="'all', nome ou identificador ti
     console.print(f"[green]{len(unlocked)} sessão(ões) desbloqueada(s):[/green] " + ", ".join(unlocked))
 
 
-@app.command()
-def gravar(
-    nome: Optional[str] = typer.Option(None, "--nome", "-n", help="Nome da sessão de gravação."),
-    pausado: bool = typer.Option(False, "--pausado", help="Inicia a gravação pausada (F6 para iniciar)."),
+@app.command("record")
+def record(
+    nome: Optional[str] = typer.Option(None, "--name", "-n", help="Recording session name."),
+    pausado: bool = typer.Option(False, "--paused", help="Start recording paused (press F6 to begin)."),
 ) -> None:
     """Grava tela + teclado + mouse (20 Hz) sem consumir VRAM."""
     orch = _get_orchestrator()
     default_name = f"mina_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    session_name = nome or Prompt.ask("Nome da sessão de gravação", default=default_name)
+    session_name = nome or _prompt_or_fail("Session name", default_name)
 
     console.print(Panel.fit(f"Preparando gravação: [bold]{session_name}[/bold]", border_style="cyan"))
     state = orch.record_session(
@@ -121,21 +141,21 @@ def gravar(
     )
 
 
-@app.command()
-def treinar(
-    nome: Optional[str] = typer.Option(None, "--nome", "-n", help="Nome do experimento/modelo."),
-    epocas: int = typer.Option(20, "--epocas", "-e", help="Número de épocas de treinamento."),
+@app.command("train")
+def train(
+    nome: Optional[str] = typer.Option(None, "--name", "-n", help="Experiment/model name."),
+    epocas: int = typer.Option(20, "--epochs", "-e", help="Number of training epochs."),
     batch_size: int = typer.Option(16, "--batch-size", "-b", help="Tamanho do batch."),
     backbone: str = typer.Option("resnet18", "--backbone", help="Backbone timm."),
-    peso_correcao: float = typer.Option(4.0, "--peso-correcao", min=1.0, help="Peso das janelas de correção DAgger."),
+    peso_correcao: float = typer.Option(4.0, "--correction-weight", min=1.0, help="DAgger correction window weight."),
     lr: float = typer.Option(3e-4, "--lr", help="Taxa de aprendizado inicial."),
-    paciencia: int = typer.Option(5, "--paciencia", help="Épocas sem melhora na validação antes de parar."),
-    shutdown: str = typer.Option("false", "--shutdown", help="Desliga a máquina após o treino concluído: true ou false (padrão: false)."),
+    paciencia: int = typer.Option(5, "--patience", help="Epochs without validation improvement before stopping."),
+    shutdown: bool = typer.Option(False, "--shutdown/--no-shutdown", help="Shut down after successful training."),
 ) -> None:
     """Treina um novo modelo CNN + GRU a partir das sessões gravadas."""
     orch = _get_orchestrator()
     default_name = f"v1_{datetime.now().strftime('%Y%m%d_%H%M')}"
-    model_name = nome or Prompt.ask("Nome do modelo/experimento", default=default_name)
+    model_name = nome or _prompt_or_fail("Model/experiment name", default_name)
 
     cfg = PipelineConfig(
         backbone=backbone,
@@ -153,24 +173,24 @@ def treinar(
         f"Épocas executadas: {state.current_epoch}/{state.total_epochs}. "
         f"{'Parada antecipada.' if state.stopped_early else ''}"
     )
-    _shutdown_after_training(_parse_shutdown(shutdown), state)
+    _shutdown_after_training(shutdown, state)
 
 
-@app.command()
-def iniciar(
-    sessao: Optional[str] = typer.Option(None, "--sessao", help="Nome da sessão a gravar."),
-    modelo: Optional[str] = typer.Option(None, "--modelo", help="Nome do modelo a treinar."),
-    epocas: int = typer.Option(20, "--epocas", "-e", help="Épocas de treino após gravação."),
-    paciencia: int = typer.Option(5, "--paciencia", help="Épocas sem melhora na validação antes de parar."),
-    shutdown: str = typer.Option("false", "--shutdown", help="Desliga a máquina após o treino concluído: true ou false (padrão: false)."),
+@app.command("workflow")
+def workflow(
+    sessao: Optional[str] = typer.Option(None, "--session-name", help="Recording session name."),
+    modelo: Optional[str] = typer.Option(None, "--model-name", help="Model name to train."),
+    epocas: int = typer.Option(20, "--epochs", "-e", help="Épocas de treino após gravação."),
+    paciencia: int = typer.Option(5, "--patience", help="Épocas sem melhora na validação antes de parar."),
+    shutdown: bool = typer.Option(False, "--shutdown/--no-shutdown", help="Shut down after successful training."),
 ) -> None:
     """Grava gameplay até Ctrl+C/F8 e emenda automaticamente o treinamento."""
     orch = _get_orchestrator()
-    sess_name = sessao or Prompt.ask(
+    sess_name = sessao or _prompt_or_fail(
         "Nome da sessão de gravação",
         default=f"mina_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
     )
-    model_name = modelo or Prompt.ask(
+    model_name = modelo or _prompt_or_fail(
         "Nome do modelo a treinar em seguida",
         default=f"v1_{datetime.now().strftime('%Y%m%d_%H%M')}",
     )
@@ -189,23 +209,23 @@ def iniciar(
     console.print(
         f"[bold green]Pipeline concluído ({model_state.stage.value})![/bold green]"
     )
-    _shutdown_after_training(_parse_shutdown(shutdown), model_state)
+    _shutdown_after_training(shutdown, model_state)
 
 
-@app.command()
-def retreinar(
-    modelo: Optional[str] = typer.Option(None, "--modelo", "-m", help="Modelo base para fine-tuning."),
-    novo_nome: Optional[str] = typer.Option(None, "--novo-nome", help="Nome do novo modelo gerado."),
-    epocas: int = typer.Option(10, "--epocas", "-e", help="Épocas de fine-tuning."),
+@app.command("finetune")
+def finetune(
+    modelo: Optional[str] = typer.Option(None, "--model", "-m", help="Modelo base para fine-tuning."),
+    novo_nome: Optional[str] = typer.Option(None, "--name", help="Nome do novo modelo gerado."),
+    epocas: int = typer.Option(10, "--epochs", "-e", help="Épocas de fine-tuning."),
     lr: float = typer.Option(1e-4, "--lr", help="Learning rate reduzido para fine-tuning."),
-    paciencia: int = typer.Option(5, "--paciencia", help="Épocas sem melhora na validação antes de parar."),
-    peso_correcao: float = typer.Option(4.0, "--peso-correcao", min=1.0, help="Peso de amostragem das janelas de correção DAgger."),
-    shutdown: str = typer.Option("false", "--shutdown", help="Desliga a máquina após o treino concluído: true ou false (padrão: false)."),
+    paciencia: int = typer.Option(5, "--patience", help="Épocas sem melhora na validação antes de parar."),
+    peso_correcao: float = typer.Option(4.0, "--correction-weight", min=1.0, help="Peso de amostragem das janelas de correção DAgger."),
+    shutdown: bool = typer.Option(False, "--shutdown/--no-shutdown", help="Shut down after successful training."),
 ) -> None:
     """Faz fine-tuning em um modelo existente somando novas sessões e correções (DAgger)."""
     orch = _get_orchestrator()
     parent = modelo or _choose_model_interactively(orch, only_pending=False).name
-    target_name = novo_nome or Prompt.ask(
+    target_name = novo_nome or _prompt_or_fail(
         "Nome do novo modelo",
         default=f"{parent}_ft_{datetime.now().strftime('%H%M')}",
     )
@@ -229,13 +249,13 @@ def retreinar(
         f"Épocas executadas: {state.current_epoch}/{state.total_epochs}. "
         f"{'Parada antecipada.' if state.stopped_early else ''}"
     )
-    _shutdown_after_training(_parse_shutdown(shutdown), state)
+    _shutdown_after_training(shutdown, state)
 
 
-@app.command()
-def continuar(
-    modelo: Optional[str] = typer.Option(None, "--modelo", "-m", help="Nome do treino interrompido."),
-    shutdown: str = typer.Option("false", "--shutdown", help="Desliga a máquina após o treino concluído: true ou false (padrão: false)."),
+@app.command("resume")
+def resume(
+    modelo: Optional[str] = typer.Option(None, "--model", "-m", help="Nome do treino interrompido."),
+    shutdown: bool = typer.Option(False, "--shutdown/--no-shutdown", help="Shut down after successful training."),
 ) -> None:
     """Lista execuções interrompidas e retoma exatamente do último checkpoint."""
     orch = _get_orchestrator()
@@ -243,7 +263,7 @@ def continuar(
     console.print(Panel.fit(f"Retomando treino: [bold]{target}[/bold]", border_style="yellow"))
     state = orch.resume_model(name=target, on_epoch_end=_epoch_printer)
     console.print(f"[bold green]Treino retomado e concluído ({state.stage.value})![/bold green]")
-    _shutdown_after_training(_parse_shutdown(shutdown), state)
+    _shutdown_after_training(shutdown, state)
 
 
 @app.command()
@@ -289,8 +309,8 @@ def status() -> None:
     console.print(t_mod)
 
 
-@app.command()
-def cobertura() -> None:
+@sessions_app.command("coverage")
+def coverage() -> None:
     """Resume sessões, frames e duração por range inferido do sufixo do nome."""
     orch = _get_orchestrator()
     sessions = orch.session_repository.list(include_corrections=True)
@@ -308,12 +328,12 @@ def cobertura() -> None:
         console.print(table)
 
 
-@app.command()
-def validar(
-    modelo: Optional[str] = typer.Option(None, "--modelo", "-m", help="Modelo a validar."),
-    sessoes: Optional[str] = typer.Option(None, "--sessoes", help="Sessões separadas por vírgula (nome ou TIPO:nome)."),
+@app.command("validate")
+def validate(
+    modelo: Optional[str] = typer.Option(None, "--model", "-m", help="Model to validate."),
+    sessoes: Optional[list[str]] = typer.Option(None, "--session", help="Session name; repeat to select multiple."),
     replay: bool = typer.Option(False, "--replay", help="Abre janela OpenCV com HUD comparativo."),
-    salvar_md: bool = typer.Option(False, "--salvar-md", help="Salva o relatório exibido no console em Markdown."),
+    salvar_md: bool = typer.Option(False, "--save-md", help="Salva o relatório exibido no console em Markdown."),
 ) -> None:
     """Avalia F1-score por tecla e acurácia do mouse; opcionalmente abre replay visual."""
     orch = _get_orchestrator()
@@ -321,9 +341,9 @@ def validar(
 
     selected_sessions = None
     if sessoes is not None:
-        selected_sessions = [name.strip() for name in sessoes.split(",") if name.strip()]
+        selected_sessions = [item.strip() for value in sessoes for item in value.split(",") if item.strip()]
         if not selected_sessions:
-            raise typer.BadParameter("Informe ao menos um nome de sessão.", param_hint="--sessoes")
+            raise typer.BadParameter("Provide at least one session name.", param_hint="--session")
     try:
         report = orch.validate_model(model_name, session_names=selected_sessions)
     except ValueError as exc:
@@ -351,12 +371,12 @@ def validar(
         orch.replay_model(model_name, replay_path)
 
 
-@app.command()
-def jogar(
-    modelo: Optional[str] = typer.Option(None, "--modelo", "-m", help="Modelo treinado a executar."),
+@app.command("play")
+def play(
+    modelo: Optional[str] = typer.Option(None, "--model", "-m", help="Modelo treinado a executar."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Shadow Mode: roda inferência sem enviar inputs."),
-    corrigir: bool = typer.Option(False, "--corrigir", help="F9 alterna entre o bot e a gravação de correção DAgger."),
-    sem_foco: bool = typer.Option(False, "--sem-foco", help="Não exige foco na janela do Minecraft (útil em testes)."),
+    corrigir: bool = typer.Option(False, "--correct", help="F9 alterna entre o bot e a gravação de correção DAgger."),
+    require_focus: bool = typer.Option(True, "--require-focus/--no-require-focus", help="Require the Minecraft window to be focused."),
 ) -> None:
     """Executa o agente treinado no Minecraft em tempo real."""
     orch = _get_orchestrator()
@@ -376,7 +396,7 @@ def jogar(
         model_name=model_name,
         dry_run=dry_run,
         collect_corrections=corrigir,
-        require_focus=not sem_foco,
+        require_focus=require_focus,
         on_status=lambda msg: console.print(f"[dim]{msg}[/dim]"),
     )
     if corr_state is not None and corr_state.frame_count > 0:

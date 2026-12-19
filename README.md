@@ -33,20 +33,20 @@ Por padrão, gravações, correções e modelos ficam em `./workspace/` (ignorad
 
 ## Configuração do Minecraft
 
-O `dxcam` captura a tela e reduz a imagem para `256x144` (16:9). Mantenha o FOV e a sensibilidade do mouse (`mouseSensitivity`) consistentes entre a gravação e a execução, pois o modelo prevê deslocamentos relativos do mouse. MinerBot lê `options.txt` e avisa se `fov`, `mouseSensitivity` ou `rawMouseInput` divergirem durante `minerbot jogar`.
+O `dxcam` captura a tela e reduz a imagem para `256x144` (16:9). Mantenha o FOV e a sensibilidade do mouse (`mouseSensitivity`) consistentes entre a gravação e a execução, pois o modelo prevê deslocamentos relativos do mouse. MinerBot lê `options.txt` e avisa se `fov`, `mouseSensitivity` ou `rawMouseInput` divergirem durante `minerbot play`.
 
 ## Gravação de dados
 
 Abra o Minecraft no mundo ou mina desejado e inicie:
 
 ```powershell
-minerbot gravar
+minerbot record
 ```
 
 Para nomear a sessão e começar pausado:
 
 ```powershell
-minerbot gravar --nome mina_ferro_01 --pausado
+minerbot record --name mina_ferro_01 --paused
 ```
 
 A gravação ocorre a 20 Hz e captura frames RGB, teclas `[W, A, S, D, Space, Shift, LMB]` e deslocamento físico do mouse via Raw Input.
@@ -61,13 +61,13 @@ Prefira diversas sessões curtas e limpas. Para conferir sessões, correções e
 
 | Comando | Uso |
 | --- | --- |
-| `minerbot gravar` | Grava tela, teclado e mouse. |
-| `minerbot iniciar` | Grava uma sessão e inicia o treino ao encerrar a gravação. |
-| `minerbot treinar` | Treina um modelo novo. |
-| `minerbot retreinar` | Ajusta um modelo existente com dados adicionais. |
-| `minerbot continuar` | Retoma um treino interrompido. |
-| `minerbot validar` | Avalia métricas e pode abrir replay com `--replay`. |
-| `minerbot jogar` | Executa o agente; inclui `--dry-run` e `--corrigir`. |
+| `minerbot record` | Grava tela, teclado e mouse. |
+| `minerbot workflow` | Grava uma sessão e inicia o treino ao encerrar a gravação. |
+| `minerbot train` | Treina um modelo novo. |
+| `minerbot finetune` | Ajusta um modelo existente com dados adicionais. |
+| `minerbot resume` | Retoma um treino interrompido. |
+| `minerbot validate` | Avalia métricas e pode abrir replay com `--replay`. |
+| `minerbot play` | Executa o agente; inclui `--dry-run` e `--correct`. |
 | `minerbot status` | Lista sessões, correções e modelos do workspace. |
 
 ## Testes automatizados
