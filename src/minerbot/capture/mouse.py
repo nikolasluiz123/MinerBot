@@ -85,8 +85,8 @@ class RawMouseTracker:
             atom = win32gui.RegisterClass(wc)
         except Exception:
             atom = wc.lpszClassName
-        hwnd = win32gui.CreateWindow(atom, "MinerBotRawInputSink", 0, 0, 0, 0, 0, 0,
-                                     -3, 0, wc.hInstance, None)
+        hwnd = win32gui.CreateWindow(atom, "MinerBotRawInputSink", 0,
+                                     0, 0, 0, 0, -3, 0, wc.hInstance, None)
         self._hwnd = hwnd
         device = RAWINPUTDEVICE(1, 2, ridev_inputsink, hwnd)
         user32.RegisterRawInputDevices(ctypes.byref(device), 1, ctypes.sizeof(device))
