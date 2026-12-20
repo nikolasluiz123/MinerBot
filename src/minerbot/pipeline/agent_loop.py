@@ -16,7 +16,7 @@ class AgentLoop:
         self.sleeper = sleeper
 
     def run(self, model, cfg, device, capturer, sender, collector,
-            require_focus, key_threshold, on_status) -> None:
+            require_focus, key_threshold, on_status, reset_controller=None) -> None:
         def notify(message):
             if on_status:
                 on_status(message)
@@ -36,6 +36,8 @@ class AgentLoop:
                 if collector and just_pressed:
                     was_correcting = not was_correcting
                     if was_correcting:
+                        if reset_controller:
+                            reset_controller.pause()
                         sender.release_all()
                         hidden = None
                         collector.discard_mouse_delta()
@@ -44,6 +46,8 @@ class AgentLoop:
                         notify("F9 pressionado: devolvendo controle ao agente.")
                 focused = not require_focus or self.focus_checker()
                 if not focused:
+                    if reset_controller:
+                        reset_controller.pause()
                     if was_focused:
                         sender.release_all()
                         hidden = None
@@ -70,7 +74,31 @@ class AgentLoop:
                     )
                     sender.apply_keys(keys)
                     sender.send_mouse_move(dx, dy)
+                    if reset_controller is not None:
+                        reason = reset_controller.evaluate(frame, keys, dx, dy)
+                        if reason is not None:
+                            sender.release_all()
+                            self.sleeper(0.08)
+                            notify(f"Executando '{reset_controller.config.command}' (motivo: {reason})...")
+                            sender.send_chat_command(reset_controller.config.command)
+                            hidden = None
+                            reset_controller.mark_executed()
+                            if collector:
+                                collector.discard_mouse_delta()
+                            if self._wait_post_reset(reset_controller.config.post_reset_delay_seconds):
+                                notify("Kill Switch (F8) acionado durante pausa pós-reset! Encerrando...")
+                                break
                 pacer.sleep_remaining()
         except KeyboardInterrupt:
             notify("Ctrl+C recebido: encerrando agente com segurança...")
+
+    def _wait_post_reset(self, seconds: float) -> bool:
+        remaining = seconds
+        while remaining > 0:
+            if self.hotkey_reader(VK_F8):
+                return True
+            step = min(0.05, remaining)
+            self.sleeper(step)
+            remaining -= step
+        return bool(self.hotkey_reader(VK_F8))
 

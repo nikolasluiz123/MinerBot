@@ -1,6 +1,7 @@
 """Contratos e implementação de envio de ações via Win32 SendInput."""
 import ctypes
 import sys
+import time
 from ctypes import wintypes
 from typing import Protocol
 import numpy as np
@@ -11,6 +12,8 @@ SCAN_CODES = {"W": 0x11, "A": 0x1E, "S": 0x1F, "D": 0x20, "Space": 0x39, "Shift"
 INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
 MOUSEEVENTF_MOVE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 1, 2, 4
 KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE = 2, 8
+KEYEVENTF_UNICODE = 0x0004
+CHAT_OPEN_SCANCODE, ENTER_SCANCODE = 0x14, 0x1C
 
 
 class MOUSEINPUT(ctypes.Structure):
@@ -42,11 +45,31 @@ class ActionSender(Protocol):
     def set_key_state(self, key_name: str, pressed: bool) -> None: ...
     def apply_keys(self, key_vector: np.ndarray | list[int] | list[bool]) -> None: ...
     def release_all(self) -> None: ...
+    def send_chat_command(self, command: str) -> None: ...
 
 
 class Win32InputSender:
-    def __init__(self) -> None:
+    def __init__(self, sleeper=time.sleep) -> None:
         self._pressed = {name: False for name in KEY_NAMES}
+        self._sleeper = sleeper
+
+    def _send_scancode_tap(self, scancode: int) -> None:
+        for flags in (KEYEVENTF_SCANCODE, KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP):
+            self._send(INPUT(type=INPUT_KEYBOARD, ki=KEYBDINPUT(0, scancode, flags, 0, 0)))
+
+    def _send_unicode_char(self, char: str) -> None:
+        for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+            self._send(INPUT(type=INPUT_KEYBOARD, ki=KEYBDINPUT(0, ord(char), flags, 0, 0)))
+
+    def send_chat_command(self, command: str) -> None:
+        if not IS_WINDOWS or not command.strip():
+            return
+        self._send_scancode_tap(CHAT_OPEN_SCANCODE)
+        self._sleeper(0.08)
+        for char in command:
+            self._send_unicode_char(char)
+        self._sleeper(0.03)
+        self._send_scancode_tap(ENTER_SCANCODE)
 
     @staticmethod
     def _send(inp: INPUT) -> None:
@@ -86,3 +109,4 @@ class NullInputSender:
     def set_key_state(self, key_name: str, pressed: bool) -> None: pass
     def apply_keys(self, key_vector: np.ndarray | list[int] | list[bool]) -> None: pass
     def release_all(self) -> None: pass
+    def send_chat_command(self, command: str) -> None: pass

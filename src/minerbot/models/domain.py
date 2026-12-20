@@ -50,6 +50,17 @@ class McOptions(BaseModel):
     source_path: Optional[str] = None
 
 
+class MineResetConfig(BaseModel):
+    enabled: bool = Field(default=False)
+    command: str = Field(default="/mina resetar", min_length=1)
+    interval_seconds: float = Field(default=300.0, gt=0.0)
+    idle_timeout_seconds: float = Field(default=12.0, gt=0.0)
+    cooldown_seconds: float = Field(default=15.0, ge=0.0)
+    post_reset_delay_seconds: float = Field(default=1.0, ge=0.0)
+    frame_diff_threshold: float = Field(default=3.0, ge=0.0)
+    visual_check_interval_seconds: float = Field(default=0.5, gt=0.0)
+
+
 class PipelineConfig(BaseModel):
     backbone: str = Field(default="resnet18")
     pretrained: bool = Field(default=True)

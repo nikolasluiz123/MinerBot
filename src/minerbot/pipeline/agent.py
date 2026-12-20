@@ -18,10 +18,12 @@ from minerbot.models.domain import (
     FRAME_HEIGHT,
     FRAME_WIDTH,
     SessionState,
+    MineResetConfig,
 )
 from minerbot.pipeline.policy import ActionPolicy
 from minerbot.pipeline.correction_collector import CorrectionCollector
 from minerbot.pipeline.agent_loop import AgentLoop
+from minerbot.pipeline.reset_policy import HybridResetController
 
 AgentCallback = Callable[[str], None]
 
@@ -38,7 +40,7 @@ class MiningAgent:
                  correction_collector_factory=CorrectionCollector, writer_factory=None,
                  win32_sender_factory=Win32InputSender, null_sender_factory=NullInputSender,
                  options_reader=read_mc_options, agent_loop_factory=AgentLoop,
-                 pacer_factory=None, sleeper=None) -> None:
+                 pacer_factory=None, sleeper=None, reset_controller_factory=HybridResetController) -> None:
         self.workspace = workspace
         self.session_repository = session_repository
         self.model_repository = model_repository
@@ -52,6 +54,7 @@ class MiningAgent:
         self.action_policy = action_policy or ActionPolicy()
         self.correction_collector_factory = correction_collector_factory
         self.writer_factory = writer_factory
+        self.reset_controller_factory = reset_controller_factory
         self.options_reader = options_reader
         self.win32_sender_factory = win32_sender_factory
         self.null_sender_factory = null_sender_factory
@@ -78,6 +81,7 @@ class MiningAgent:
         key_threshold: float = 0.5,
         require_focus: bool = True,
         on_status: Optional[AgentCallback] = None,
+        reset_config: Optional[MineResetConfig] = None,
     ) -> Optional[SessionState]:
         def notify(msg: str) -> None:
             if on_status is not None:
@@ -91,6 +95,9 @@ class MiningAgent:
             sender = self.null_sender_factory() if dry_run else self.win32_sender_factory()
 
         collector = None
+        reset_controller = None
+        if reset_config is not None and reset_config.enabled:
+            reset_controller = self.reset_controller_factory(reset_config)
         if collect_corrections:
             kwargs = {"mouse_tracker_factory": self.mouse_tracker_factory}
             if self.writer_factory is not None:
@@ -102,7 +109,8 @@ class MiningAgent:
         mode_label = "SHADOW MODE (--dry-run)" if dry_run else "ATIVO"
         notify(
             f"Agente '{model_name}' iniciado em {mode_label}. "
-            "[F8] Kill Switch | "
+            + (f"Reset híbrido ativo: intervalo {reset_config.interval_seconds:.0f}s, ociosidade {reset_config.idle_timeout_seconds:.0f}s. " if reset_config and reset_config.enabled else "")
+            + "[F8] Kill Switch | "
             + ("[F9] Iniciar/parar correção DAgger" if collect_corrections else "")
         )
 
@@ -113,6 +121,7 @@ class MiningAgent:
             self.agent_loop.run(
                 model, cfg, device, capturer, sender, collector, require_focus,
                 key_threshold, on_status,
+                reset_controller=reset_controller,
             )
         finally:
             sender.release_all()

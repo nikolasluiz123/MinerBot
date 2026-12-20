@@ -52,7 +52,7 @@ São necessárias pelo menos duas sessões gravadas para separar treino e valida
 | `minerbot finetune` | Faz fine-tuning e salva em outro modelo. |
 | `minerbot resume` | Retoma um treinamento interrompido. |
 | `minerbot validate` | Calcula métricas; aceita `--replay` e `--save-md`. |
-| `minerbot play` | Executa o agente; aceita `--dry-run` e `--correct`. |
+| `minerbot play` | Executa o agente; aceita `--dry-run`, `--correct` e `--auto-reset`. |
 | `minerbot status` | Lista sessões, correções e modelos. |
 | `minerbot --help` / `minerbot --version` | Mostra ajuda ou versão. |
 

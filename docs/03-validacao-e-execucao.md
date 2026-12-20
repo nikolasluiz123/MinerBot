@@ -54,6 +54,28 @@ minerbot play --model v1_base
 
 `F8` encerra o agente e solta as teclas. Se a janela do Minecraft perder o foco, as teclas são soltas e a execução pausa até o foco voltar. `--no-require-focus` desativa essa proteção para testes sintéticos.
 
+### 3.1. Reset automático da mina (Híbrido)
+
+O reset automático é opcional e fica desabilitado por padrão. Com `--auto-reset`, o agente envia o comando configurado quando o timer periódico vence (300 segundos por padrão) ou quando detecta ociosidade/travamento visual pelo período configurado (12 segundos). Um cooldown de 15 segundos evita disparos repetidos. O reset pausa durante a intervenção F9 do DAgger e quando Minecraft perde o foco.
+
+Calibre primeiro em Shadow Mode para observar os motivos de disparo no console:
+
+```powershell
+minerbot play --model v1_base --dry-run --auto-reset --reset-interval 300 --idle-timeout 12
+```
+
+Para mudar o comando e o cooldown:
+
+```powershell
+minerbot play --model v1_base --auto-reset --reset-command "/mina resetar" --reset-cooldown 15
+```
+
+Depois de conferir os logs e calibrar a detecção visual para o servidor, execute com controle real:
+
+```powershell
+minerbot play --model v1_base --auto-reset
+```
+
 ## 4. Correções DAgger
 
 Se o agente falhar em situações específicas, ative a coleta de correções:

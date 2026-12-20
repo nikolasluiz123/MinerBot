@@ -12,7 +12,7 @@ from minerbot.infrastructure.workspace import WorkspaceManager
 from minerbot.ml.trainer import EpochCallback, Trainer
 from minerbot.ml.validator import ValidationReport, ModelEvaluator, load_trained_model
 from minerbot.ml.replay import ReplayPlayer
-from minerbot.models.domain import ModelState, PipelineConfig, SessionKind, SessionState
+from minerbot.models.domain import MineResetConfig, ModelState, PipelineConfig, SessionKind, SessionState
 from minerbot.pipeline.agent import AgentCallback, MiningAgent
 from minerbot.pipeline.recorder import SessionRecorder, StatusCallback
 
@@ -107,6 +107,7 @@ class Orchestrator:
         collect_corrections: bool = False,
         require_focus: bool = True,
         on_status: Optional[AgentCallback] = None,
+        reset_config: Optional[MineResetConfig] = None,
     ) -> Optional[SessionState]:
         return self.agent.run(
             model_name=model_name,
@@ -114,4 +115,5 @@ class Orchestrator:
             collect_corrections=collect_corrections,
             require_focus=require_focus,
             on_status=on_status,
+            reset_config=reset_config,
         )

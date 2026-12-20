@@ -11,7 +11,7 @@ from rich.panel import Panel
 from rich.prompt import IntPrompt, Prompt
 from rich.table import Table
 
-from minerbot.models.domain import ModelState, PipelineConfig, RunStage
+from minerbot.models.domain import MineResetConfig, ModelState, PipelineConfig, RunStage
 from minerbot import __version__
 from minerbot.pipeline.orchestrator import Orchestrator
 from minerbot.infrastructure.power import SystemPowerManager
@@ -397,6 +397,11 @@ def play(
     dry_run: bool = typer.Option(False, "--dry-run", help="Shadow Mode: roda inferência sem enviar inputs."),
     corrigir: bool = typer.Option(False, "--correct", help="F9 alterna entre o bot e a gravação de correção DAgger."),
     require_focus: bool = typer.Option(True, "--require-focus/--no-require-focus", help="Require the Minecraft window to be focused."),
+    auto_reset: bool = typer.Option(False, "--auto-reset/--no-auto-reset", help="Habilita o envio automático do comando de reset da mina."),
+    reset_command: str = typer.Option("/mina resetar", "--reset-command", help="Comando de chat enviado ao disparar o reset."),
+    reset_interval: float = typer.Option(300.0, "--reset-interval", min=1.0, help="Intervalo máximo em segundos entre resets periódicos."),
+    idle_timeout: float = typer.Option(12.0, "--idle-timeout", min=1.0, help="Tempo em segundos de ociosidade/travamento para reset antecipado."),
+    reset_cooldown: float = typer.Option(15.0, "--reset-cooldown", min=0.0, help="Cooldown mínimo em segundos após um reset."),
 ) -> None:
     """Executa o agente treinado no Minecraft em tempo real."""
     orch = _get_orchestrator()
@@ -418,6 +423,10 @@ def play(
         collect_corrections=corrigir,
         require_focus=require_focus,
         on_status=lambda msg: console.print(f"[dim]{msg}[/dim]"),
+        reset_config=MineResetConfig(
+            enabled=True, command=reset_command, interval_seconds=reset_interval,
+            idle_timeout_seconds=idle_timeout, cooldown_seconds=reset_cooldown,
+        ) if auto_reset else None,
     )
     if corr_state is not None and corr_state.frame_count > 0:
         console.print(
