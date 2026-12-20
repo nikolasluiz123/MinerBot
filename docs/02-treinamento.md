@@ -17,6 +17,14 @@ Este guia cobre o treino de um modelo novo, seus parâmetros, retomada e fine-tu
    minerbot train --name v1_base --epochs 20 --batch-size 16
    ```
 
+Para restringir as sessões disponíveis ao treino, passe os nomes separados por ponto e vírgula em `--sessions`. O algoritmo continua escolhendo quais sessões selecionadas ficam em treino e validação:
+
+```powershell
+minerbot train --name v1_base --sessions "mina_ferro_0_50;mina_ouro_0_50"
+```
+
+O nome pode ser de uma sessão gravada ou de uma correção DAgger. Se houver nomes iguais, use o identificador completo, como `sessao:ajuste` ou `correcao:ajuste`. Uma sessão não encontrada ou ambígua gera erro antes de iniciar o treino. A mesma opção está disponível em `finetune`.
+
 Para desligar o computador automaticamente após um treino concluído com sucesso, adicione `--shutdown`. Isso também vale para `workflow`, `finetune` e `resume`; o padrão é manter o computador ligado.
 
 ## Opções e divisão dos dados
@@ -30,6 +38,7 @@ Para desligar o computador automaticamente após um treino concluído com sucess
 | `--lr` | Taxa de aprendizado inicial. | `3e-4` (`1e-4` em fine-tuning) |
 | `--patience` | Épocas sem melhora da validação antes de parar. | `5` |
 | `--correction-weight` | Peso das janelas DAgger em `train`/`finetune`. | `4.0` |
+| `--sessions` | Restringe as sessões elegíveis; nomes separados por `;` (`train`/`finetune`). | Todas |
 
 O treino usa janelas de 16 frames (0,8 s) e divide sessões inteiras em treino e validação (80%/20%), para que frames da mesma sessão não apareçam nos dois conjuntos. Cada modelo novo recebe um split reproduzível derivado da seed e do nome. O split é mantido ao retomar ou fazer fine-tuning. O melhor checkpoint é escolhido pela perda de validação; `--patience` permite parar antes do limite.
 

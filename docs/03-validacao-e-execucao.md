@@ -29,10 +29,10 @@ O replay mostra ações reais em verde e previsões em vermelho. Use Espaço par
 É possível avaliar sessões específicas, inclusive sessões de treino, para diagnóstico adicional. Isso não substitui uma avaliação independente. Separe os nomes por vírgula; use `SESSAO:nome` ou `CORRECAO:nome` quando houver nomes ambíguos:
 
 ```powershell
-minerbot validate --model v1_base --session mina_nova_201_210 --session SESSAO:mina_ferro_0_50 --replay
+minerbot validate --model v1_base --sessions "mina_nova_201_210;SESSAO:mina_ferro_0_50" --replay
 ```
 
-Sem `--session`, continua valendo o conjunto fixo de validação do modelo.
+Sem `--sessions`, continua valendo o conjunto fixo de validação do modelo.
 
 ## 2. Teste no Minecraft sem controle
 

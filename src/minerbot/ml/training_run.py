@@ -26,6 +26,28 @@ class TrainingSessionPlanner:
         self.model_repository = model_repository
         self.options_reader = options_reader
 
+    @staticmethod
+    def select_sessions(sessions: list[tuple[str, Path]], requested: list[str] | None):
+        """Filtra sessões pelo nome; aceita identificador tipo:nome para nomes ambíguos."""
+        if requested is None:
+            return sessions
+        selected = []
+        errors = []
+        for name in requested:
+            matches = [(label, path) for label, path in sessions
+                       if label == name or label.split(":", 1)[-1] == name]
+            if len(matches) == 1:
+                selected.extend(matches)
+            elif not matches:
+                errors.append(f"'{name}' não encontrada")
+            else:
+                errors.append(f"'{name}' é ambígua; use o identificador completo: "
+                              + ", ".join(label for label, _ in matches))
+        if errors:
+            raise ValueError("Sessão(ões) inválida(s): " + "; ".join(errors)
+                             + ". Sessões disponíveis: " + ", ".join(label for label, _ in sessions))
+        return list(dict(selected).items())
+
     def plan(self, model_name: str, config: PipelineConfig, sessions: list[tuple[str, Path]],
              parent_model: Optional[str] = None) -> tuple[ModelState, list[tuple[str, Path]], list[tuple[str, Path]]]:
         prior_validation_sets = {

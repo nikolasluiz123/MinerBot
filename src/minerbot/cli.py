@@ -101,15 +101,25 @@ def _prompt_or_fail(prompt: str, default: str) -> str:
     return Prompt.ask(prompt, default=default)
 
 
+def _parse_session_names(value: Optional[str]) -> Optional[list[str]]:
+    if value is None:
+        return None
+    names = [name.strip() for name in value.split(";") if name.strip()]
+    if not names:
+        raise typer.BadParameter("Provide at least one session name.", param_hint="--sessions")
+    return names
+
+
 @sessions_app.command()
-def unlock(names: list[str] = typer.Argument([], help="Session names or type:name identifiers."), all_sessions: bool = typer.Option(False, "--all", help="Unlock every locked session.")) -> None:
+def unlock(names: Optional[str] = typer.Option(None, "--sessions", help="Semicolon-separated session names or type:name identifiers."), all_sessions: bool = typer.Option(False, "--all", help="Unlock every locked session.")) -> None:
     """Desbloqueia todas as sessões ou uma sessão específica."""
     try:
-        if all_sessions and names:
-            raise typer.BadParameter("--all cannot be combined with session names.")
-        if not all_sessions and not names:
-            raise typer.BadParameter("Provide session names or use --all.")
-        unlocked = _get_orchestrator().session_locks.unlock_named_sessions(None if all_sessions else names)
+        selected_names = _parse_session_names(names)
+        if all_sessions and selected_names:
+            raise typer.BadParameter("--all cannot be combined with --sessions.")
+        if not all_sessions and not selected_names:
+            raise typer.BadParameter("Provide --sessions or use --all.")
+        unlocked = _get_orchestrator().session_locks.unlock_named_sessions(None if all_sessions else selected_names)
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=2) from exc
@@ -150,6 +160,7 @@ def train(
     peso_correcao: float = typer.Option(4.0, "--correction-weight", min=1.0, help="DAgger correction window weight."),
     lr: float = typer.Option(3e-4, "--lr", help="Taxa de aprendizado inicial."),
     paciencia: int = typer.Option(5, "--patience", help="Epochs without validation improvement before stopping."),
+    sessoes: Optional[str] = typer.Option(None, "--sessions", help="Semicolon-separated session names to include."),
     shutdown: bool = typer.Option(False, "--shutdown/--no-shutdown", help="Shut down after successful training."),
 ) -> None:
     """Treina um novo modelo CNN + GRU a partir das sessões gravadas."""
@@ -166,7 +177,12 @@ def train(
         correction_weight=peso_correcao,
     )
     console.print(Panel.fit(f"Iniciando treino: [bold]{model_name}[/bold]", border_style="green"))
-    state = orch.train_model(name=model_name, config=cfg, on_epoch_end=_epoch_printer)
+    try:
+        state = orch.train_model(name=model_name, config=cfg, on_epoch_end=_epoch_printer,
+                                 session_names=_parse_session_names(sessoes))
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
     console.print(
         f"[bold green]Treino finalizado ({state.stage.value})![/bold green] "
         f"Melhor val_loss: {state.best_val_loss}. "
@@ -220,6 +236,7 @@ def finetune(
     lr: float = typer.Option(1e-4, "--lr", help="Learning rate reduzido para fine-tuning."),
     paciencia: int = typer.Option(5, "--patience", help="Épocas sem melhora na validação antes de parar."),
     peso_correcao: float = typer.Option(4.0, "--correction-weight", min=1.0, help="Peso de amostragem das janelas de correção DAgger."),
+    sessoes: Optional[str] = typer.Option(None, "--sessions", help="Semicolon-separated session names to include."),
     shutdown: bool = typer.Option(False, "--shutdown/--no-shutdown", help="Shut down after successful training."),
 ) -> None:
     """Faz fine-tuning em um modelo existente somando novas sessões e correções (DAgger)."""
@@ -235,15 +252,20 @@ def finetune(
             border_style="magenta",
         )
     )
-    state = orch.finetune_model(
-        parent_model=parent,
-        new_name=target_name,
-        epochs=epocas,
-        learning_rate=lr,
-        early_stopping_patience=paciencia,
-        correction_weight=peso_correcao,
-        on_epoch_end=_epoch_printer,
-    )
+    try:
+        state = orch.finetune_model(
+            parent_model=parent,
+            new_name=target_name,
+            epochs=epocas,
+            learning_rate=lr,
+            early_stopping_patience=paciencia,
+            correction_weight=peso_correcao,
+            session_names=_parse_session_names(sessoes),
+            on_epoch_end=_epoch_printer,
+        )
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
     console.print(
         f"[bold green]Fine-tuning concluído ({state.stage.value})![/bold green] "
         f"Épocas executadas: {state.current_epoch}/{state.total_epochs}. "
@@ -331,7 +353,7 @@ def coverage() -> None:
 @app.command("validate")
 def validate(
     modelo: Optional[str] = typer.Option(None, "--model", "-m", help="Model to validate."),
-    sessoes: Optional[list[str]] = typer.Option(None, "--session", help="Session name; repeat to select multiple."),
+    sessoes: Optional[str] = typer.Option(None, "--sessions", help="Semicolon-separated session names to evaluate."),
     replay: bool = typer.Option(False, "--replay", help="Abre janela OpenCV com HUD comparativo."),
     salvar_md: bool = typer.Option(False, "--save-md", help="Salva o relatório exibido no console em Markdown."),
 ) -> None:
@@ -341,9 +363,7 @@ def validate(
 
     selected_sessions = None
     if sessoes is not None:
-        selected_sessions = [item.strip() for value in sessoes for item in value.split(",") if item.strip()]
-        if not selected_sessions:
-            raise typer.BadParameter("Provide at least one session name.", param_hint="--session")
+        selected_sessions = _parse_session_names(sessoes)
     try:
         report = orch.validate_model(model_name, session_names=selected_sessions)
     except ValueError as exc:

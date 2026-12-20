@@ -45,7 +45,7 @@ Use `minerbot status` para uma visão resumida do workspace. Preserve `state.jso
 Durante o treinamento, as sessões participantes ficam temporariamente em `LOCKED` para evitar alterações concorrentes. Se o processo for interrompido antes de liberar as sessões, desbloqueie as necessárias pelo nome:
 
 ```powershell
-minerbot sessions unlock mina_ferro_0_50
+minerbot sessions unlock --sessions "mina_ferro_0_50"
 ```
 
 Para desbloquear todas as sessões bloqueadas:
@@ -53,6 +53,8 @@ Para desbloquear todas as sessões bloqueadas:
 ```powershell
 minerbot sessions unlock --all
 ```
+
+Para desbloquear várias sessões específicas, separe os nomes por ponto e vírgula: `minerbot sessions unlock --sessions "mina_ferro_0_50;mina_ouro_0_50"`.
 
 Confira o resultado com `minerbot status`. Para voltar à etapa de validação e execução, consulte [03 — Validação e execução](03-validacao-e-execucao.md).
 

@@ -49,8 +49,10 @@ class Orchestrator:
         name: str,
         config: Optional[PipelineConfig] = None,
         on_epoch_end: Optional[EpochCallback] = None,
+        session_names: Optional[list[str]] = None,
     ) -> ModelState:
-        return self.trainer.train_new(model_name=name, config=config, on_epoch_end=on_epoch_end)
+        return self.trainer.train_new(model_name=name, config=config, on_epoch_end=on_epoch_end,
+                                      session_names=session_names)
 
     def finetune_model(
         self,
@@ -62,6 +64,7 @@ class Orchestrator:
         correction_weight: float = 4.0,
         batch_size: Optional[int] = None,
         on_epoch_end: Optional[EpochCallback] = None,
+        session_names: Optional[list[str]] = None,
     ) -> ModelState:
         parent_state = self.model_repository.load(parent_model)
         base_cfg = parent_state.config.model_copy() if parent_state else PipelineConfig()
@@ -77,6 +80,7 @@ class Orchestrator:
             config=base_cfg,
             parent_model=parent_model,
             on_epoch_end=on_epoch_end,
+            session_names=session_names,
         )
 
     def resume_model(

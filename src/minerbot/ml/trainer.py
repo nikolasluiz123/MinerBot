@@ -56,9 +56,11 @@ class Trainer:
         config: Optional[PipelineConfig] = None,
         parent_model: Optional[str] = None,
         on_epoch_end: Optional[EpochCallback] = None,
+        session_names: Optional[list[str]] = None,
     ) -> ModelState:
         cfg = config or PipelineConfig()
         sessions = self.session_repository.list_recorded_paths(include_corrections=True)
+        sessions = self.session_planner.select_sessions(sessions, session_names)
         if not sessions:
             raise RuntimeError(
                 "Nenhuma sessão gravada (RECORDED) encontrada no workspace. "
