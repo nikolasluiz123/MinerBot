@@ -25,7 +25,16 @@ minerbot train --name v1_base --sessions "mina_ferro_0_50;mina_ouro_0_50"
 
 O nome pode ser de uma sessão gravada ou de uma correção DAgger. Se houver nomes iguais, use o identificador completo, como `sessao:ajuste` ou `correcao:ajuste`. Uma sessão não encontrada ou ambígua gera erro antes de iniciar o treino. A mesma opção está disponível em `finetune`.
 
-Para desligar o computador automaticamente após um treino concluído com sucesso, adicione `--shutdown`. Isso também vale para `workflow`, `finetune` e `resume`; o padrão é manter o computador ligado.
+O desligamento automático continua disponível em `train`, `workflow`, `finetune` e `resume`. Em qualquer um desses comandos, passe `--shutdown` para solicitar que o Windows desligue imediatamente (`shutdown /s /t 0`) quando o treino terminar com estado `TRAINED`. Se o treino falhar ou terminar em outro estado, o comando não é executado. Sem a opção, o computador permanece ligado; `--no-shutdown` também pode ser usado explicitamente.
+
+Exemplos:
+
+```powershell
+minerbot train --name v1_base --shutdown
+minerbot workflow --session-name mina_noite --model-name v1_noite --shutdown
+minerbot finetune --model v1_base --name v2_dagger --shutdown
+minerbot resume --model v1_base --shutdown
+```
 
 ## Opções e divisão dos dados
 
