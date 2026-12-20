@@ -22,8 +22,8 @@ class Orchestrator:
 
     def __init__(self, workspace_root: Path | str | None = None) -> None:
         self.workspace = WorkspaceManager(workspace_root)
-        self.session_repository = SessionRepository(self.workspace)
         self.model_repository = ModelRepository(self.workspace)
+        self.session_repository = SessionRepository(self.workspace, model_repository=self.model_repository)
         self.session_locks = SessionLockManager(self.session_repository)
         self.recorder = SessionRecorder(self.workspace, self.session_repository)
         self.trainer = Trainer(self.workspace, self.session_repository,

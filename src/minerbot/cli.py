@@ -129,6 +129,26 @@ def unlock(names: Optional[str] = typer.Option(None, "--sessions", help="Semicol
     console.print(f"[green]{len(unlocked)} sessão(ões) desbloqueada(s):[/green] " + ", ".join(unlocked))
 
 
+@sessions_app.command("rename")
+def rename_sessions(renames: str = typer.Argument(..., help="Semicolon-separated old=new session name pairs.")) -> None:
+    """Rename sessions and update model references."""
+    pairs = []
+    for item in renames.split(";"):
+        if item.count("=") != 1:
+            raise typer.BadParameter("Each rename must use old=new, separated by semicolons.")
+        old, new = (part.strip() for part in item.split("=", 1))
+        if not old or not new:
+            raise typer.BadParameter("Both old and new session names are required in each pair.")
+        pairs.append((old, new))
+    try:
+        completed = _get_orchestrator().session_repository.rename_many(pairs)
+    except (ValueError, RuntimeError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    for old, new in completed:
+        console.print(f"[green]Renamed session '{old}' to '{new}'.[/green]")
+
+
 @app.command("record")
 def record(
     nome: Optional[str] = typer.Option(None, "--name", "-n", help="Recording session name."),

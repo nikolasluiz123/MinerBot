@@ -25,6 +25,8 @@ minerbot train --name v1_base --sessions "mina_ferro_0_50;mina_ouro_0_50"
 
 O nome pode ser de uma sessão gravada ou de uma correção DAgger. Se houver nomes iguais, use o identificador completo, como `sessao:ajuste` ou `correcao:ajuste`. Uma sessão não encontrada ou ambígua gera erro antes de iniciar o treino. A mesma opção está disponível em `finetune`.
 
+Para renomear sessões já referenciadas por modelos, use `minerbot sessions rename "nome_antigo=nome_novo"`. O comando atualiza os identificadores dos datasets nos estados dos modelos; veja [04 — Dados e workspace](04-dados-e-workspace.md#renomear-sessões).
+
 O desligamento automático continua disponível em `train`, `workflow`, `finetune` e `resume`. Em qualquer um desses comandos, passe `--shutdown` para solicitar que o Windows desligue imediatamente (`shutdown /s /t 0`) quando o treino terminar com estado `TRAINED`. Se o treino falhar ou terminar em outro estado, o comando não é executado. Sem a opção, o computador permanece ligado; `--no-shutdown` também pode ser usado explicitamente.
 
 Exemplos:

@@ -47,6 +47,7 @@ São necessárias pelo menos duas sessões gravadas para separar treino e valida
 | `minerbot record` | Grava tela, teclado e mouse a 20 Hz. |
 | `minerbot workflow` | Grava uma sessão e inicia o treinamento ao terminar. |
 | `minerbot sessions coverage` | Resume sessões e cobertura por range no nome. |
+| `minerbot sessions rename "antigo=novo;antigo2=novo2"` | Renomeia sessões e atualiza as referências salvas nos modelos. |
 | `minerbot sessions unlock --sessions "nome1;nome2"` / `--all` | Desbloqueia sessões que permaneceram em `LOCKED`. |
 | `minerbot train` | Treina um modelo novo. |
 | `minerbot finetune` | Faz fine-tuning e salva em outro modelo. |

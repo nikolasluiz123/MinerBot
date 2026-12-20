@@ -58,6 +58,16 @@ Para desbloquear várias sessões específicas, separe os nomes por ponto e vír
 
 Confira o resultado com `minerbot status`. Para voltar à etapa de validação e execução, consulte [03 — Validação e execução](03-validacao-e-execucao.md).
 
+## Renomear sessões
+
+Passe um ou mais pares `nome_antigo=nome_novo`, separados por ponto e vírgula:
+
+```powershell
+minerbot sessions rename "mina_ferro_0_50=mina_ferro_0_50_v2;mina_ouro_0_50=mina_ouro_0_50_v2"
+```
+
+O comando rejeita nomes de origem repetidos, destinos repetidos, sessões inexistentes ou ambíguas e destinos que já existam. Sessões `LOCKED` não podem ser renomeadas. Ao concluir, move os dados e atualiza as referências exatas em `sessions_used`, `training_sessions` e `validation_sessions` de todos os modelos. Correções também podem ser renomeadas pelo nome atual gerado pelo MinerBot.
+
 ---
 
 ← [03 — Validação e execução](03-validacao-e-execucao.md) · [README](../README.md)
