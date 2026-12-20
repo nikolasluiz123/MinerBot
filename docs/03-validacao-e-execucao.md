@@ -52,7 +52,7 @@ Quando o comportamento estiver adequado, permita que o modelo controle o jogo:
 minerbot play --model v1_base
 ```
 
-`F8` encerra o agente e solta as teclas. Se a janela do Minecraft perder o foco, as teclas são soltas e a execução pausa até o foco voltar. `--no-require-focus` desativa essa proteção para testes sintéticos.
+`F6` pausa ou retoma o agente sem encerrar o comando; ao pausar, as teclas são soltas. `F8` encerra o agente. Se a janela do Minecraft perder o foco, as teclas são soltas e a execução pausa até o foco voltar. `--no-require-focus` desativa essa proteção para testes sintéticos.
 
 ### 3.1. Reset automático da mina (Híbrido)
 

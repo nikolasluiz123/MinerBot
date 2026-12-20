@@ -110,7 +110,7 @@ class MiningAgent:
         notify(
             f"Agente '{model_name}' iniciado em {mode_label}. "
             + (f"Reset híbrido ativo: intervalo {reset_config.interval_seconds:.0f}s, ociosidade {reset_config.idle_timeout_seconds:.0f}s. " if reset_config and reset_config.enabled else "")
-            + "[F8] Kill Switch | "
+            + "[F6] Pausar/retomar | [F8] Kill Switch | "
             + ("[F9] Iniciar/parar correção DAgger" if collect_corrections else "")
         )
 

@@ -2,7 +2,7 @@
 import time
 from minerbot.pipeline.timing import LoopPacer
 from minerbot.pipeline.hotkeys import HotkeyEdgeDetector
-from minerbot.capture.keyboard import VK_F8, VK_F9
+from minerbot.capture.keyboard import VK_F6, VK_F8, VK_F9
 
 
 class AgentLoop:
@@ -24,6 +24,7 @@ class AgentLoop:
         hidden = None
         was_focused = True
         was_correcting = False
+        paused = False
         edges = HotkeyEdgeDetector()
         pacer = self.pacer_factory(cfg.fps)
         try:
@@ -32,6 +33,21 @@ class AgentLoop:
                 if self.hotkey_reader(VK_F8):
                     notify("Kill Switch (F8) acionado! Soltando teclas e encerrando...")
                     break
+                if edges.just_pressed(VK_F6, self.hotkey_reader(VK_F6)):
+                    paused = not paused
+                    if paused:
+                        sender.release_all()
+                        hidden = None
+                        if reset_controller:
+                            reset_controller.pause()
+                        notify("Agente pausado (F6).")
+                    else:
+                        notify("Agente retomado (F6).")
+                if paused:
+                    if collector:
+                        collector.discard_mouse_delta()
+                    self.sleeper(0.05)
+                    continue
                 just_pressed = edges.just_pressed(VK_F9, self.hotkey_reader(VK_F9))
                 if collector and just_pressed:
                     was_correcting = not was_correcting
