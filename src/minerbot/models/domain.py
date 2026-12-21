@@ -87,6 +87,7 @@ class PipelineConfig(BaseModel):
 class SessionState(BaseModel):
     name: str
     kind: SessionKind = SessionKind.SESSAO
+    source_model: Optional[str] = None
     stage: RunStage = RunStage.RECORDING
     frame_count: int = 0
     fps: int = TARGET_FPS

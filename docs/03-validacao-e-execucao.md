@@ -94,7 +94,9 @@ minerbot play --model v1_base --correct
 
 Pressione `F9` para assumir o controle manual. O bot pausa, solta as teclas e grava sua intervenção em `workspace/correcoes/`. Pressione `F9` novamente para encerrar a correção e devolver o controle ao bot.
 
-Após coletar correções, retreine para incorporar os exemplos e repita a validação desde o início:
+Cada correção fica vinculada ao modelo que estava em execução. `train` e `finetune` só incluem correções coletadas para o nome do modelo que está sendo treinado; correções de outro modelo são ignoradas. Sessões comuns continuam compartilháveis.
+
+Após coletar correções para `v2_dagger`, treine esse mesmo nome para incorporar os exemplos. Uma correção coletada com `v1_base` não será incluída em `v2_dagger`:
 
 ```powershell
 minerbot finetune --model v1_base --name v2_dagger --epochs 10 --correction-weight 4.0

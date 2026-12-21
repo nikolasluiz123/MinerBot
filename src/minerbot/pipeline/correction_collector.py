@@ -19,6 +19,7 @@ class CorrectionCollector:
         name = f"corr_{self.model_name}_{stamp}"
         path = self.workspace.session_h5_path(name, SessionKind.CORRECAO)
         self.state = SessionState(name=name, kind=SessionKind.CORRECAO,
+                                  source_model=self.model_name,
                                   stage=RunStage.RECORDING, fps=self.cfg.fps,
                                   mc_options=read_mc_options())
         self.session_repository.save(self.state)

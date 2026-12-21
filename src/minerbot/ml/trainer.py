@@ -11,7 +11,7 @@ from minerbot.infrastructure.session_repo import SessionRepository
 from minerbot.infrastructure.model_repo import ModelRepository
 from minerbot.infrastructure.lock_manager import SessionLockManager
 from minerbot.infrastructure.workspace import WorkspaceManager
-from minerbot.models.domain import ModelState, PipelineConfig
+from minerbot.models.domain import ModelState, PipelineConfig, SessionKind
 from minerbot.ml.early_stopping import EarlyStopping
 from minerbot.ml.splitter import SessionSplitter
 from minerbot.ml.checkpoint import CheckpointManager
@@ -60,6 +60,24 @@ class Trainer:
     ) -> ModelState:
         cfg = config or PipelineConfig()
         sessions = self.session_repository.list_recorded_paths(include_corrections=True)
+        # DAgger data belongs to the model whose behavior was being corrected.
+        # Keep ordinary sessions shared, but never carry another model's corrections forward.
+        correction_prefix = "correcao:"
+        eligible = []
+        for label, path in sessions:
+            if not label.startswith(correction_prefix):
+                eligible.append((label, path))
+                continue
+            state = self.session_repository.load(path.parent.name, SessionKind.CORRECAO)
+            owner = state.source_model if state else None
+            if owner is None and state:
+                # Backward compatibility for correction sessions created before source_model.
+                legacy_name = state.name
+                if legacy_name.startswith("corr_"):
+                    owner = legacy_name[5:].rsplit("_", 2)[0]
+            if owner == model_name:
+                eligible.append((label, path))
+        sessions = eligible
         sessions = self.session_planner.select_sessions(sessions, session_names)
         if not sessions:
             raise RuntimeError(
