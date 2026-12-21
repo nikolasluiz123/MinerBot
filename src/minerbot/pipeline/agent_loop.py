@@ -16,7 +16,8 @@ class AgentLoop:
         self.sleeper = sleeper
 
     def run(self, model, cfg, device, capturer, sender, collector,
-            require_focus, key_threshold, on_status, reset_controller=None) -> None:
+            require_focus, key_threshold, on_status, reset_controller=None,
+            auto_click_interval_seconds=0.0) -> None:
         def notify(message):
             if on_status:
                 on_status(message)
@@ -25,6 +26,7 @@ class AgentLoop:
         was_focused = True
         was_correcting = False
         paused = False
+        next_auto_click = time.monotonic() + auto_click_interval_seconds if auto_click_interval_seconds > 0 else None
         edges = HotkeyEdgeDetector()
         pacer = self.pacer_factory(cfg.fps)
         try:
@@ -90,6 +92,10 @@ class AgentLoop:
                     )
                     sender.apply_keys(keys)
                     sender.send_mouse_move(dx, dy)
+                    now = time.monotonic()
+                    if next_auto_click is not None and now >= next_auto_click:
+                        sender.click_mouse()
+                        next_auto_click = now + auto_click_interval_seconds
                     if reset_controller is not None:
                         reason = reset_controller.evaluate(frame, keys, dx, dy)
                         if reason is not None:

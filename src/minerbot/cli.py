@@ -422,6 +422,7 @@ def play(
     reset_interval: float = typer.Option(300.0, "--reset-interval", min=1.0, help="Intervalo máximo em segundos entre resets periódicos."),
     idle_timeout: float = typer.Option(12.0, "--idle-timeout", min=1.0, help="Tempo em segundos de ociosidade/travamento para reset antecipado."),
     reset_cooldown: float = typer.Option(15.0, "--reset-cooldown", min=0.0, help="Cooldown mínimo em segundos após um reset."),
+    auto_click: float = typer.Option(0.0, "--auto-click", min=0.0, help="Envia um clique esquerdo periodicamente, no intervalo informado em segundos; 0 desativa."),
 ) -> None:
     """Executa o agente treinado no Minecraft em tempo real."""
     orch = _get_orchestrator()
@@ -447,6 +448,7 @@ def play(
             enabled=True, command=reset_command, interval_seconds=reset_interval,
             idle_timeout_seconds=idle_timeout, cooldown_seconds=reset_cooldown,
         ) if auto_reset else None,
+        auto_click_interval_seconds=auto_click,
     )
     if corr_state is not None and corr_state.frame_count > 0:
         console.print(

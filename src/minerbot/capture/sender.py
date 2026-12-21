@@ -42,6 +42,7 @@ class INPUT(ctypes.Structure):
 
 class ActionSender(Protocol):
     def send_mouse_move(self, dx: int, dy: int) -> None: ...
+    def click_mouse(self) -> None: ...
     def set_key_state(self, key_name: str, pressed: bool) -> None: ...
     def apply_keys(self, key_vector: np.ndarray | list[int] | list[bool]) -> None: ...
     def release_all(self) -> None: ...
@@ -81,6 +82,14 @@ class Win32InputSender:
             self._send(INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(int(dx), int(dy), 0,
                                                               MOUSEEVENTF_MOVE, 0, 0)))
 
+    def click_mouse(self) -> None:
+        was_pressed = self._pressed["LMB"]
+        if was_pressed:
+            self.set_key_state("LMB", False)
+        self.set_key_state("LMB", True)
+        self._sleeper(0.05)
+        self.set_key_state("LMB", was_pressed)
+
     def set_key_state(self, key_name: str, pressed: bool) -> None:
         if key_name not in self._pressed or self._pressed[key_name] == pressed:
             return
@@ -106,6 +115,7 @@ class Win32InputSender:
 class NullInputSender:
     """Implementação sem efeitos colaterais para dry-run e testes."""
     def send_mouse_move(self, dx: int, dy: int) -> None: pass
+    def click_mouse(self) -> None: pass
     def set_key_state(self, key_name: str, pressed: bool) -> None: pass
     def apply_keys(self, key_vector: np.ndarray | list[int] | list[bool]) -> None: pass
     def release_all(self) -> None: pass
