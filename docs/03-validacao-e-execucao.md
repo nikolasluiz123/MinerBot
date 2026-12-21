@@ -70,6 +70,14 @@ Para mudar o comando e o cooldown:
 minerbot play --model v1_base --auto-reset --reset-command "/mina resetar" --reset-cooldown 15
 ```
 
+Para executar qualquer comando de chat em intervalo fixo, use `--auto-command` com `--command-interval` (em segundos). O timer conta apenas enquanto o agente controla o jogo com a janela focada; pausa F6, perda de foco e intervenção F9 suspendem a contagem.
+
+```powershell
+minerbot play --model v1_base --auto-command "/rankup" --command-interval 60
+```
+
+O envio é independente do reset automático e do auto-click. O comando começa a contar após o início do agente e é enviado quando o intervalo vence.
+
 Depois de conferir os logs e calibrar a detecção visual para o servidor, execute com controle real:
 
 ```powershell

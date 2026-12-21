@@ -83,6 +83,8 @@ class MiningAgent:
         on_status: Optional[AgentCallback] = None,
         reset_config: Optional[MineResetConfig] = None,
         auto_click_interval_seconds: float = 0.0,
+        auto_command: Optional[str] = None,
+        auto_command_interval_seconds: float = 0.0,
     ) -> Optional[SessionState]:
         def notify(msg: str) -> None:
             if on_status is not None:
@@ -124,6 +126,8 @@ class MiningAgent:
                 key_threshold, on_status,
                 reset_controller=reset_controller,
                 auto_click_interval_seconds=auto_click_interval_seconds,
+                auto_command=auto_command,
+                auto_command_interval_seconds=auto_command_interval_seconds,
             )
         finally:
             sender.release_all()

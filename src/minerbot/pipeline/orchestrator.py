@@ -109,6 +109,8 @@ class Orchestrator:
         on_status: Optional[AgentCallback] = None,
         reset_config: Optional[MineResetConfig] = None,
         auto_click_interval_seconds: float = 0.0,
+        auto_command: Optional[str] = None,
+        auto_command_interval_seconds: float = 0.0,
     ) -> Optional[SessionState]:
         return self.agent.run(
             model_name=model_name,
@@ -118,4 +120,6 @@ class Orchestrator:
             on_status=on_status,
             reset_config=reset_config,
             auto_click_interval_seconds=auto_click_interval_seconds,
+            auto_command=auto_command,
+            auto_command_interval_seconds=auto_command_interval_seconds,
         )

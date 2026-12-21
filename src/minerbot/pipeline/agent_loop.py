@@ -17,7 +17,8 @@ class AgentLoop:
 
     def run(self, model, cfg, device, capturer, sender, collector,
             require_focus, key_threshold, on_status, reset_controller=None,
-            auto_click_interval_seconds=0.0) -> None:
+            auto_click_interval_seconds=0.0, auto_command=None,
+            auto_command_interval_seconds=0.0) -> None:
         def notify(message):
             if on_status:
                 on_status(message)
@@ -27,6 +28,8 @@ class AgentLoop:
         was_correcting = False
         paused = False
         next_auto_click = time.monotonic() + auto_click_interval_seconds if auto_click_interval_seconds > 0 else None
+        auto_command_elapsed = 0.0
+        last_auto_command_tick = time.monotonic()
         edges = HotkeyEdgeDetector()
         pacer = self.pacer_factory(cfg.fps)
         try:
@@ -46,6 +49,7 @@ class AgentLoop:
                     else:
                         notify("Agente retomado (F6).")
                 if paused:
+                    last_auto_command_tick = time.monotonic()
                     if collector:
                         collector.discard_mouse_delta()
                     self.sleeper(0.05)
@@ -64,6 +68,7 @@ class AgentLoop:
                         notify("F9 pressionado: devolvendo controle ao agente.")
                 focused = not require_focus or self.focus_checker()
                 if not focused:
+                    last_auto_command_tick = time.monotonic()
                     if reset_controller:
                         reset_controller.pause()
                     if was_focused:
@@ -83,6 +88,7 @@ class AgentLoop:
                     self.sleeper(0.01)
                     continue
                 if collector and was_correcting:
+                    last_auto_command_tick = time.monotonic()
                     collector.record_frame(frame, self.key_reader())
                 else:
                     if collector:
@@ -93,6 +99,13 @@ class AgentLoop:
                     sender.apply_keys(keys)
                     sender.send_mouse_move(dx, dy)
                     now = time.monotonic()
+                    if auto_command and auto_command_interval_seconds > 0:
+                        auto_command_elapsed += max(0.0, now - last_auto_command_tick)
+                        if auto_command_elapsed >= auto_command_interval_seconds:
+                            notify(f"Executando comando periódico '{auto_command}'...")
+                            sender.send_chat_command(auto_command)
+                            auto_command_elapsed = 0.0
+                        last_auto_command_tick = now
                     if next_auto_click is not None and now >= next_auto_click:
                         sender.click_mouse()
                         next_auto_click = now + auto_click_interval_seconds
