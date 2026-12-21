@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Optional
 import typer
@@ -147,6 +148,33 @@ def rename_sessions(renames: str = typer.Argument(..., help="Semicolon-separated
         raise typer.Exit(code=2) from exc
     for old, new in completed:
         console.print(f"[green]Renamed session '{old}' to '{new}'.[/green]")
+
+
+@sessions_app.command("after")
+def sessions_after(date_time: str = typer.Argument(..., help="Data/hora inicial no formato DD/MM/AAAA HH:MM (horário de Brasília).")) -> None:
+    """Lista sessões criadas na data/hora informada ou depois."""
+    try:
+        cutoff = datetime.strptime(date_time, "%d/%m/%Y %H:%M").replace(tzinfo=ZoneInfo("America/Sao_Paulo"))
+    except ValueError as exc:
+        raise typer.BadParameter("Use o formato DD/MM/AAAA HH:MM, por exemplo: 21/12/2026 14:30.") from exc
+
+    states = _get_orchestrator().session_repository.list(include_corrections=True)
+    def local_created_at(state):
+        return state.created_at.replace(tzinfo=state.created_at.tzinfo or ZoneInfo("UTC")).astimezone(cutoff.tzinfo)
+
+    matches = sorted((state for state in states if local_created_at(state) >= cutoff), key=local_created_at)
+    if not matches:
+        console.print("[yellow]Nenhuma sessão encontrada a partir dessa data e hora.[/yellow]")
+        return
+    table = Table(title="Sessões criadas a partir de " + cutoff.strftime("%d/%m/%Y %H:%M"))
+    table.add_column("Tipo")
+    table.add_column("Nome")
+    table.add_column("Criada em")
+    table.add_column("Estado")
+    for state in matches:
+        created = local_created_at(state)
+        table.add_row(state.kind.value, state.name, created.strftime("%d/%m/%Y %H:%M:%S"), state.stage.value)
+    console.print(table)
 
 
 @app.command("record")
